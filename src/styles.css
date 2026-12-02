@@ -3150,3 +3150,20 @@ button:not(:disabled):hover {
   }
 }
 
+/* 시작화면 · 데스크톱 (Figma 05, 20) */
+@media (min-width: 768px) {
+  .page-home .header-actions .history-button {
+    order: -1;
+    border-color: transparent;
+    background: none;
+  }
+  .code-form input:not(:placeholder-shown),
+  .code-form input:focus {
+    border-color: #000;
+  }
+  .code-form input:not(:placeholder-shown) + .button {
+    background: #000;
+    border-color: #000;
+    color: #fff;
+  }
+}

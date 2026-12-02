@@ -3086,3 +3086,67 @@ button:not(:disabled):hover {
   }
 }
 
+/* 결과물 직접 수정 · 데스크톱 (Figma 14) */
+@media (min-width: 768px) {
+  .result-page.editing .result-section:not(.reason) textarea {
+    width: calc(100% - 34px);
+    margin-left: 34px;
+    resize: none;
+    padding: 12px 14px;
+    border-radius: 12px;
+    line-height: 1.9;
+  }
+  .result-page.editing .result-section.reason textarea {
+    resize: none;
+  }
+  .result-page.editing .edit-actions .primary {
+    background: #000;
+    border-color: #000;
+    color: #fff;
+  }
+  .result-page.editing .edit-actions .button:not(.primary) {
+    background: transparent;
+    border-color: transparent;
+    color: var(--secondary);
+  }
+}
+
+/* 세부안 보완 · 데스크톱 (Figma 15, 16) */
+@media (min-width: 768px) {
+  .result-section.refined {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+  }
+  .refined-tag {
+    background: var(--accent);
+    color: #fff;
+    margin-left: 8px;
+  }
+  .refinement {
+    padding-top: 0;
+  }
+  .refine-form > div .button:not(.primary) {
+    background: transparent;
+    border-color: transparent;
+    color: var(--secondary);
+  }
+  .refine-form textarea:focus {
+    border-color: #000;
+    outline: none;
+  }
+}
+
+/* 내보내기 · 삭제 확인 · 데스크톱 (Figma 17, 18) */
+@media (min-width: 768px) {
+  .export-actions > button:not(.delete-button):hover {
+    background: #000;
+    border-color: #000;
+    color: #fff;
+  }
+  .delete-confirm .dialog {
+    width: 400px;
+  }
+}
+

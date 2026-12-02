@@ -2762,3 +2762,64 @@ button:not(:disabled):hover {
   }
 }
 
+/* 단어 트리 · 고정 상태 (Figma 09) */
+.word-node.fixed .word-pill {
+  background: var(--tint);
+  color: var(--accent);
+  border: 1.5px solid var(--accent);
+  font-weight: 700;
+  padding: 6px 16px 7px;
+}
+.word-node.fixed .fix-toggle {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+  font-weight: 500;
+}
+.fix-toggle {
+  font-weight: 500;
+}
+@media (min-width: 768px) {
+  .combo-slot.filled {
+    background: #fafafb;
+    border-width: 1.25px;
+    color: var(--muted);
+  }
+  .combo-slot.filled .slot-number {
+    background: #000;
+    color: #fff;
+  }
+  .combo-slot {
+    overflow: hidden;
+    min-height: 0;
+  }
+  .combo-slot.filled > div {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--muted);
+  }
+  .combo-slot .slot-text {
+    min-width: 0;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .combo-slot.filled .slot-text {
+    order: 3;
+    flex-basis: 100%;
+    font-size: 24px;
+    line-height: 1.36;
+    font-weight: 700;
+    color: #000;
+  }
+  .combo-slot.filled > div button {
+    display: none;
+  }
+  .combo-slot.filled > p {
+    display: none;
+  }
+}
+

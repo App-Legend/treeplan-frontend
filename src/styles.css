@@ -2895,3 +2895,63 @@ button:not(:disabled):hover {
   }
 }
 
+/* 아이디어 팝업 · 데스크톱 (Figma 10, 11) */
+@media (min-width: 768px) {
+  .idea-modal {
+    background: #0006;
+  }
+  .idea-modal .dialog {
+    border-radius: 20px;
+    padding: 32px;
+    gap: 16px;
+    box-shadow: none;
+  }
+  .idea-modal .word-chips {
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+  }
+  .idea-modal h1 {
+    font-size: 24px;
+    line-height: 1.36;
+  }
+  .idea-modal .idea-description {
+    color: #000;
+  }
+  .idea-modal .idea-reason {
+    background: none;
+    border-radius: 0;
+    padding: 0 0 0 15px;
+    border-left: 2px solid #000;
+  }
+  .idea-modal .idea-reason strong {
+    font-size: 13px;
+    margin-bottom: 4px;
+  }
+  .idea-modal .caption {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .idea-modal .idea-actions {
+    justify-content: flex-end;
+  }
+  .idea-modal .idea-actions .button {
+    min-height: 40px;
+    height: 40px;
+  }
+  .idea-modal .idea-actions .primary {
+    flex: none;
+    padding: 0 20px;
+  }
+  .idea-loading h2 {
+    font-size: 18px;
+  }
+  .idea-loading::after {
+    content: "";
+    width: 280px;
+    height: 4px;
+    margin-top: 8px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, var(--accent) 40%, var(--border) 40%);
+  }
+}
+

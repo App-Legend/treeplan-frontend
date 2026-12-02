@@ -2823,3 +2823,75 @@ button:not(:disabled):hover {
   }
 }
 
+/* 트리 초기화 확인 창 · 데스크톱 (Figma 09-1) */
+@media (min-width: 768px) {
+  .confirm-modal .dialog {
+    width: 420px;
+    padding: 26px 28px 22px;
+    border-radius: 20px;
+    box-shadow: 0 16px 24px #0000002e;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .confirm-modal h2 {
+    font-size: 18px;
+    line-height: 1.4;
+  }
+  .confirm-modal p {
+    font-size: 13px;
+    line-height: 1.6;
+    margin-top: 0;
+  }
+  .confirm-modal .reset-keep {
+    justify-content: flex-start;
+    margin: 0;
+    padding-top: 6px;
+    font-size: 14px;
+    line-height: 1.4;
+  }
+  .confirm-modal .reset-keep input {
+    appearance: none;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    margin: 0;
+    border: 1.5px solid #000;
+    border-radius: 4px;
+    background: #fff center / 14px no-repeat;
+    cursor: pointer;
+  }
+  .confirm-modal .reset-keep input:checked {
+    background-color: var(--accent);
+    border-color: var(--accent);
+    background-image: url("/assets/check-white.svg");
+  }
+  .confirm-modal .dialog > div:last-child {
+    margin-top: 0;
+    padding-top: 10px;
+  }
+  .confirm-modal .dialog > div:last-child .button {
+    height: 40px;
+    padding: 0 20px;
+  }
+  .confirm-modal .dialog > div:last-child .button:first-child {
+    background: transparent;
+    border-color: transparent;
+    color: var(--secondary);
+  }
+}
+
+/* 토스트 · 데스크톱 (Figma 09-2/09-3): 캔버스 중앙, 알약 모양 */
+@media (min-width: 768px) {
+  .toast {
+    border-radius: 999px;
+    padding: 12px 18px 12px 22px;
+    box-shadow: none;
+    font-weight: 500;
+  }
+  .toast button {
+    font-size: 22px;
+    line-height: 1;
+  }
+}
+

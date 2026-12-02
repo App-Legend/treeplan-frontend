@@ -588,6 +588,14 @@ function Experience({ route }: { route: string }) {
     }, 250);
     return () => clearTimeout(t);
   }, [overlay, search, filter]);
+  const [sideHistory, setSideHistory] = useState<api.HistoryItem[] | null>(null);
+  useEffect(() => {
+    if (preview || page !== "session" || !user) return;
+    api
+      .history("", null)
+      .then((h) => setSideHistory(h.items))
+      .catch(() => setSideHistory([]));
+  }, [page, user, overlay === "history"]);
   const historyResults = plans.filter(
     (p) =>
       (filter === "전체" || p.category === filter) &&
@@ -601,6 +609,11 @@ function Experience({ route }: { route: string }) {
     setOverlay(null);
   };
   const shownUser = preview === "21" ? "이팀원" : user;
+  const categoryHints: Record<string, string> = {
+    "음식 개발": "신메뉴, 레시피 아이디어",
+    "프로그램 개발": "서비스, 앱 기획 아이디어",
+    "공모전 기획": "주제, 기획안 아이디어",
+  };
   return (
     <div className={`app page-${page}`}>
       <header className="header">
@@ -608,6 +621,25 @@ function Experience({ route }: { route: string }) {
           <Logo />
           <span className="tagline">단어 세 개에서 시작하는 AI 발상 도구</span>
         </a>
+        {page === "session" && (
+          <div className="header-session desktop-only">
+            <span>생성 일자 {dateLabel(session.created)}</span>
+            <button
+              className="team-code"
+              onClick={() => {
+                if (session.code) copy(session.code, "팀 코드를 복사했어요.");
+                else {
+                  setSaveMessage("팀 코드로 함께 작업하려면 로그인해 주세요. 로그인하면 지금 세션의 팀 코드가 생겨요.");
+                  setOverlay("save");
+                }
+              }}
+            >
+              <span className="muted">팀 코드</span>
+              <span className="mono">{session.code || "로그인 필요"}</span>
+              <Icon name="copy" />
+            </button>
+          </div>
+        )}
         <nav className="header-actions" aria-label="주 메뉴">
           {user && (
             <>
@@ -779,6 +811,66 @@ function Experience({ route }: { route: string }) {
       )}
       {page === "session" && (
         <main className="session">
+          <aside className="session-side desktop-only" aria-label="분야 선택">
+            <button
+              className="side-profile"
+              aria-expanded={overlay === "members"}
+              onClick={() => setOverlay("members")}
+            >
+              <span className="side-avatar" aria-hidden="true" />
+              <strong>
+                {(() => {
+                  const me = session.members?.find((m) => m.name === shownUser);
+                  if (me) return `${me.name}${me.role === "OWNER" ? " (방장)" : ""}`;
+                  return `${shownUser || "김방장"}${preview === "21" ? "" : " (방장)"}`;
+                })()}
+              </strong>
+              <Icon name="down" />
+            </button>
+            <h2 className="side-title">어떤 아이디어를 만들까요?</h2>
+            <p className="side-help">
+              단어를 누르면 가지가 뻗어요.
+              <br />
+              마음에 드는 단어 3개에 &apos;고정&apos;을 눌러 주세요.
+            </p>
+            <div className="category-cards">
+              {categories.map((c) => (
+                <button
+                  key={c}
+                  className={`category-card ${session.category === c ? "selected" : ""}`}
+                  aria-pressed={session.category === c}
+                  onClick={() => changeCategory(c)}
+                >
+                  <span className="category-art" aria-hidden="true" />
+                  <span className="category-text">
+                    <strong>{c}</strong>
+                    <small>{categoryHints[c]}</small>
+                  </span>
+                  {session.category === c && (
+                    <span className="category-check" aria-hidden="true">
+                      <img src="/assets/check-white.svg" alt="" />
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+            <div className="side-history-head">
+              <span>히스토리</span>
+              <button onClick={viewHistory}>전체 보기</button>
+            </div>
+            <ul className="side-history">
+              {(preview ? plans.map((p) => p.category) : (sideHistory ?? []).map((h) => h.categoryName))
+                .slice(0, 6)
+                .map((name, i) => (
+                  <li key={i}>
+                    <span>{name}</span>
+                    <button className="side-more" aria-label="히스토리 열기" onClick={viewHistory}>
+                      <span aria-hidden="true">···</span>
+                    </button>
+                  </li>
+                ))}
+            </ul>
+          </aside>
           <div className="session-bar">
             <h1>
               <span className="desktop-only">
@@ -853,8 +945,9 @@ function Experience({ route }: { route: string }) {
             <div className="sheet-handle" />
             <div className="combo-head">
               <Numbered n="03">이번 조합</Numbered>
-              <span className="mono muted">
-                {session.words.length} / 3 고정
+              <span className="combo-count">
+                <span className="mono muted">{session.words.length} / 3</span>
+                <span className="combo-count-label">고정</span>
               </span>
             </div>
             <div className="combo-slots">
@@ -877,7 +970,8 @@ function Experience({ route }: { route: string }) {
                 >
                   <div>
                     <span className="slot-number">{i + 1}</span>
-                    <span>{session.words[i] || "비어 있음"}</span>
+                    {session.words[i] && <span className="slot-meta desktop-only">고정한 단어</span>}
+                    <span className="slot-text">{session.words[i] || "비어 있음"}</span>
                     {session.words[i] && (
                       <button
                         aria-label={`${session.words[i]} 고정 해제`}
@@ -1181,7 +1275,7 @@ function Experience({ route }: { route: string }) {
           <div>
             {page === "401" && (
               <Button
-                variant="primary"
+                variant="dark"
                 onClick={() => {
                   setReturnAfterLogin(true);
                   setOverlay("login");
@@ -1190,7 +1284,12 @@ function Experience({ route }: { route: string }) {
                 로그인
               </Button>
             )}
-            <Button onClick={() => go("/")}>처음 화면으로</Button>
+            <Button
+              variant={page === "401" ? "secondary" : "dark"}
+              onClick={() => go("/")}
+            >
+              처음 화면으로
+            </Button>
           </div>
         </main>
       )}
@@ -1533,7 +1632,7 @@ function Experience({ route }: { route: string }) {
         <Modal
           label="결과물 삭제 확인"
           onClose={closeOverlay}
-          className="confirm-modal"
+          className="confirm-modal delete-confirm"
         >
           <h2>이 결과물을 삭제할까요?</h2>
           <p>

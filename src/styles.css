@@ -2955,3 +2955,134 @@ button:not(:disabled):hover {
   }
 }
 
+/* 히스토리 사이드바 · 데스크톱 (Figma 19) */
+@media (min-width: 768px) {
+  .history-modal {
+    top: 56px;
+    background: #0006;
+  }
+  .history-modal .dialog {
+    height: calc(100dvh - 56px);
+    width: 400px;
+    padding: 24px;
+    box-shadow: none;
+    border-left: 1px solid var(--border);
+  }
+  .history-modal .drawer-title {
+    margin-bottom: 16px;
+  }
+  .history-modal .drawer-title h1 {
+    font-size: 18px;
+    line-height: 1.4;
+  }
+  .history-modal .drawer-title h1 span {
+    font-size: 11px;
+  }
+  .history-modal .history-search input::placeholder {
+    color: var(--muted);
+  }
+  .history-modal .history-filters {
+    margin: 16px 0 20px;
+  }
+  .history-modal .history-group {
+    margin: 0 0 8px;
+  }
+  .history-modal .history-item {
+    border: 0;
+    border-radius: 12px;
+    padding: 12px;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .history-modal .history-item:hover {
+    background: #fafafb;
+  }
+  .history-modal .history-item strong {
+    font-size: 15px;
+    line-height: 1.4;
+  }
+  .history-modal .history-item .history-words {
+    color: var(--secondary);
+  }
+  .history-modal .drawer-footer {
+    display: none;
+  }
+}
+
+/* 참여자 팝업 · 데스크톱 (Figma 21, 22, 22-1) */
+@media (min-width: 768px) {
+  .members-modal {
+    justify-content: flex-start;
+    padding: 125px 0 0 24px;
+  }
+  .members-modal .dialog {
+    border-radius: 16px;
+    padding: 16px;
+    box-shadow: 0 8px 24px #00000014;
+  }
+  .members-modal .close {
+    display: none;
+  }
+  .members-modal h2 {
+    font-size: 18px;
+    margin-bottom: 8px;
+  }
+  .members-modal .member-row {
+    height: 58px;
+    border-bottom: 1px solid var(--border);
+  }
+  .members-modal .member-row + .member-row {
+    border-bottom: 1px solid var(--border);
+  }
+  .members-modal .avatar {
+    width: 32px;
+    height: 32px;
+    background: #000;
+    color: #fff;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .members-modal .member-row:not(:first-of-type) .avatar {
+    background: #fff;
+    color: #000;
+    border: 1px solid var(--border);
+  }
+  .members-modal .member-row strong {
+    font-weight: 700;
+  }
+  .members-modal .member-row p {
+    font-family: "IBM Plex Mono", monospace;
+    font-size: 11px;
+  }
+  .members-modal .role-tag {
+    background: var(--accent);
+    color: #fff;
+  }
+  .members-modal .role-tag.guest {
+    background: #fff;
+    color: var(--secondary);
+    border: 1px solid var(--border);
+  }
+  .members-modal .invite-row {
+    border-top: 0;
+    margin-top: 0;
+    padding-top: 14px;
+  }
+  .members-modal .invite-row p {
+    color: var(--secondary);
+  }
+  .members-modal .invite-row .mono {
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.5px;
+  }
+  .members-modal .invite-row .button {
+    height: 40px;
+    padding: 0 18px;
+    font-size: 14px;
+    background: #fff;
+    border: 1px solid #000;
+    color: #000;
+  }
+}
+

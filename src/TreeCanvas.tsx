@@ -251,12 +251,20 @@ export default function TreeCanvas({
     measure(root);
     place(root, PAD, ROW.root, 0);
     const nodes = flatten(root);
-    const edges: { d: string; key: string }[] = [];
+    const edges: { d: string; key: string; x: number; y: number }[] = [];
     for (const n of nodes) {
       for (const c of n.children) {
         const from = n.y + BOTTOM[n.kind];
-        const mid = c.y - 18;
-        edges.push({ key: `${n.id}-${c.id}`, d: `M${n.x} ${from} V${mid} H${c.x} V${c.y}` });
+        const mid = c.y - 17;
+        // 둥글게 꺾이는 연결선 (꺾임 반지름 9)
+        const dx = c.x - n.x;
+        const r = Math.min(9, Math.abs(dx) / 2, mid - from);
+        const dir = dx > 0 ? 1 : -1;
+        const d =
+          dx === 0
+            ? `M${n.x} ${from} V${c.y}`
+            : `M${n.x} ${from} V${mid - r} Q${n.x} ${mid} ${n.x + dir * r} ${mid} H${c.x - dir * r} Q${c.x} ${mid} ${c.x} ${mid + r} V${c.y}`;
+        edges.push({ key: `${n.id}-${c.id}`, d, x: c.x, y: c.y });
       }
     }
     const width = root.span + PAD * 2;
@@ -380,7 +388,7 @@ export default function TreeCanvas({
           <Numbered n="02">단어 트리</Numbered>
           {session.category && (
             <>
-              <span className="desktop-only muted">{session.category} · 하위 카테고리 3개</span>
+              <span className="desktop-only muted">{session.category} · 고정 가지 2 + 랜덤 가지 1</span>
               <span className="mobile-only muted mono">{Math.round(zoom * 100)}%</span>
               {collapsed.size > 0 && (
                 <button className="fix-toggle" onClick={() => setCollapsed(new Set())} onPointerDown={(e) => e.stopPropagation()}>
@@ -392,7 +400,7 @@ export default function TreeCanvas({
         </div>
         {session.category && (
           <p className="legend desktop-only">
-            <span className="mono">3 / {MAX_EXPANDS}</span> = 이 가지에서 뻗은 횟수 / 최대 {MAX_EXPANDS}회 (한 번에 단어 {WORDS_PER_EXPAND}개)
+            <span className="mono">1 / {MAX_EXPANDS}회</span> = 이 가지에서 뻗기를 쓴 횟수 / 최대 {MAX_EXPANDS}회
           </p>
         )}
       </div>
@@ -455,7 +463,10 @@ export default function TreeCanvas({
         <div className="tree" style={treeStyle}>
           <svg className="dynamic-edge" width={layout.width} height={layout.height} aria-hidden="true">
             {layout.edges.map((e) => (
-              <path key={e.key} d={e.d} fill="none" stroke="#000" strokeWidth="1" />
+              <g key={e.key}>
+                <path d={e.d} fill="none" stroke="#a7a7a7" strokeWidth="1" />
+                <circle cx={e.x} cy={e.y} r="2.5" fill="#a7a7a7" />
+              </g>
             ))}
           </svg>
           {layout.nodes.map((n) =>

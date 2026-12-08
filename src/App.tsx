@@ -841,16 +841,15 @@ function Experience({ route }: { route: string }) {
                   aria-pressed={session.category === c}
                   onClick={() => changeCategory(c)}
                 >
-                  <span className="category-art" aria-hidden="true" />
+                  <span className="category-art" aria-hidden="true">
+                    {session.category === c && (
+                      <img src="/assets/check-white.svg" alt="" />
+                    )}
+                  </span>
                   <span className="category-text">
                     <strong>{c}</strong>
                     <small>{categoryHints[c]}</small>
                   </span>
-                  {session.category === c && (
-                    <span className="category-check" aria-hidden="true">
-                      <img src="/assets/check-white.svg" alt="" />
-                    </span>
-                  )}
                 </button>
               ))}
             </div>

@@ -765,9 +765,6 @@ button:not(:disabled):hover {
 .combo-slot p {
   font-size: 13px;
   line-height: 1.6;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .combo-slot button {
   margin-left: auto;
@@ -2657,18 +2654,30 @@ button:not(:disabled):hover {
   .category-card.selected {
     border-color: var(--accent);
   }
+  /* 체크 SVG가 흰색 고정이라 선택한 카드에서만 배경을 채워 보이게 한다 */
+  .category-card.selected .category-art {
+    background: var(--accent);
+    border-style: solid;
+  }
   .category-art {
     width: 43px;
     height: 40px;
     flex: none;
     border: 1px dashed var(--accent);
     border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .category-art img {
+    width: 16px;
+    height: 16px;
   }
   .category-text {
     display: flex;
     flex-direction: column;
     gap: 3px;
-    white-space: nowrap;
+    min-width: 0;
   }
   .category-text strong {
     font-size: 16px;
@@ -2678,24 +2687,6 @@ button:not(:disabled):hover {
     font-size: 13px;
     line-height: 1.6;
     color: var(--secondary);
-  }
-  .category-check {
-    position: absolute;
-    right: 13px;
-    top: calc(50% - 0.5px);
-    transform: translateY(-50%);
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    background: var(--accent);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .category-check img {
-    width: 14px;
-    height: 14px;
-    stroke: #fff;
   }
   .side-history-head {
     margin-top: 70px;
@@ -3165,5 +3156,35 @@ button:not(:disabled):hover {
     background: #000;
     border-color: #000;
     color: #fff;
+  }
+}
+
+/* 조합 바 · 좁은 데스크톱: 고정 폭 머리와 버튼이 슬롯을 눌러 단어가 잘리므로 두 줄로 나눈다.
+   뒤쪽 데스크톱 규칙(120px 고정 행)을 덮어야 해서 파일 끝에 둔다 */
+@media (min-width: 768px) and (max-width: 1250px) {
+  .session {
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .combo-dock {
+    height: auto;
+    flex-wrap: wrap;
+    row-gap: 12px;
+    padding-top: 14px;
+    padding-bottom: 14px;
+  }
+  .combo-head {
+    order: 1;
+    width: auto;
+  }
+  .combo-count {
+    margin-left: 0;
+  }
+  .combo-actions {
+    order: 2;
+    margin-left: auto;
+  }
+  .combo-slots {
+    order: 3;
+    flex: 1 1 100%;
   }
 }

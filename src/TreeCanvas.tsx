@@ -79,7 +79,11 @@ function place(n: LNode, left: number, y: number, depth: number) {
     place(c, cursor, nextY, depth + 1);
     cursor += c.span + GAP;
   }
-  n.x = (n.children[0].x + n.children[n.children.length - 1].x) / 2;
+  // 뿌리만 트리 전체 폭의 중앙에 둔다. 첫·마지막 가지의 중점으로 잡으면
+  // 한쪽 가지만 많이 뻗었을 때 뿌리가 그 가지 쪽으로 치우쳐 보인다.
+  n.x = n.kind === "root"
+    ? left + n.span / 2
+    : (n.children[0].x + n.children[n.children.length - 1].x) / 2;
 }
 
 function flatten(n: LNode, out: LNode[] = []) {

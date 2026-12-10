@@ -79,11 +79,12 @@ function place(n: LNode, left: number, y: number, depth: number) {
     place(c, cursor, nextY, depth + 1);
     cursor += c.span + GAP;
   }
-  // 뿌리만 트리 전체 폭의 중앙에 둔다. 첫·마지막 가지의 중점으로 잡으면
-  // 한쪽 가지만 많이 뻗었을 때 뿌리가 그 가지 쪽으로 치우쳐 보인다.
-  n.x = n.kind === "root"
-    ? left + n.span / 2
-    : (n.children[0].x + n.children[n.children.length - 1].x) / 2;
+  // 부모를 가울데 자식과 같은 x에 둬서 그 연결선은 수직 직선이 되게 한다 (짝수면 가울데 둘의 중점).
+  // 양 끝 자식의 중점으로 잡으면 자식 폭이 다를 때 가울데 자식이 옆으로 어긋나 선이 휘어진다.
+  const mid = n.children.length >> 1;
+  n.x = n.children.length % 2
+    ? n.children[mid].x
+    : (n.children[mid - 1].x + n.children[mid].x) / 2;
 }
 
 function flatten(n: LNode, out: LNode[] = []) {

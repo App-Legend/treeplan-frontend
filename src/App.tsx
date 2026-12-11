@@ -27,6 +27,7 @@ type Overlay =
   | "delete"
   | "save"
   | "treeReset"
+  | "aiKey"
   | null;
 const go = (path: string) => {
   location.hash = path;
@@ -156,6 +157,7 @@ function Experience({ route }: { route: string }) {
   const [liveKey, setLiveKey] = useState(0);
   /** 트리 초기화할 때 고정한 단어를 남길지 */
   const [keepFixed, setKeepFixed] = useState(true);
+  const [hasGeminiKey, setHasGeminiKey] = useState(api.hasGeminiKey);
   const page = preview
     ? ["01", "02", "03", "04", "05", "20"].includes(preview)
       ? "home"
@@ -680,6 +682,18 @@ function Experience({ route }: { route: string }) {
               </Button>
             </>
           )}
+          {!preview && (
+            <Button
+              variant="ghost"
+              className="ai-key-button"
+              onClick={() => setOverlay("aiKey")}
+              aria-label={`Gemini API 키 설정, 현재 ${hasGeminiKey ? "AI 키 설정됨" : "예시 모드"}`}
+            >
+              <span className={`ai-key-status ${hasGeminiKey ? "configured" : ""}`} aria-hidden="true" />
+              <span className="desktop-only">{hasGeminiKey ? "AI 키 설정됨" : "예시 모드"}</span>
+              <span className="mobile-only">AI 키</span>
+            </Button>
+          )}
           <Button
             variant={user ? "secondary" : "ghost"}
             className={`history-button ${page === "home" ? "home-history" : ""}`}
@@ -1106,8 +1120,9 @@ function Experience({ route }: { route: string }) {
                 ))}
               </div>
               <p className="ai-note">
-                AI가 만든 초안이에요. 사실 여부와 실현 가능성은 직접 확인해
-                주세요.
+                {preview || result.aiMode === "mock"
+                  ? "예시 결과예요. 사실 여부와 실현 가능성은 직접 확인해 주세요."
+                  : "AI가 만든 초안이에요. 사실 여부와 실현 가능성은 직접 확인해 주세요."}
               </p>
             </div>
             <hr className="strong-line" />
@@ -1710,6 +1725,14 @@ function Experience({ route }: { route: string }) {
           </div>
         </Modal>
       )}
+      {overlay === "aiKey" && (
+        <AiKeyModal
+          hasKey={hasGeminiKey}
+          onClose={closeOverlay}
+          onChange={setHasGeminiKey}
+          notify={notify}
+        />
+      )}
       {overlay === "save" && (
         <Modal label="로그인 안내" onClose={closeOverlay} className="confirm-modal">
           <h2>로그인하고 저장할까요?</h2>
@@ -1734,6 +1757,90 @@ function Experience({ route }: { route: string }) {
         </div>
       )}
     </div>
+  );
+}
+function AiKeyModal({
+  hasKey,
+  onClose,
+  onChange,
+  notify,
+}: {
+  hasKey: boolean;
+  onClose: () => void;
+  onChange: (saved: boolean) => void;
+  notify: (message: string) => void;
+}) {
+  const [key, setKey] = useState("");
+  const [error, setError] = useState("");
+  function save(e: FormEvent) {
+    e.preventDefault();
+    const value = key.trim();
+    if (!/^[A-Za-z0-9_.-]{20,256}$/.test(value)) {
+      setError("키 형식을 확인해 주세요. 영문·숫자·_-. 조합으로 20자 이상 입력해야 해요.");
+      return;
+    }
+    try {
+      api.saveGeminiKey(value);
+      setKey("");
+      onChange(true);
+      onClose();
+      notify("AI 키를 저장했어요. 다음 AI 요청부터 사용해요.");
+    } catch {
+      setError("브라우저에 키를 저장하지 못했어요. 저장 공간과 브라우저 설정을 확인해 주세요.");
+    }
+  }
+  function remove() {
+    try {
+      api.deleteGeminiKey();
+      onChange(false);
+      onClose();
+      notify("브라우저에 저장된 AI 키를 삭제했어요.");
+    } catch {
+      setError("키를 삭제하지 못했어요. 브라우저 설정을 확인해 주세요.");
+    }
+  }
+  return (
+    <Modal label="Gemini API 키 설정" onClose={onClose} className="auth-modal ai-key-modal">
+      <Close onClick={onClose} />
+      <h1>AI 키 설정</h1>
+      <p className="auth-description">
+        입력한 본인의 Gemini API 키로만 AI를 호출해요. 키는 이 브라우저에만 저장되며 서버에 보관되지 않아요.
+      </p>
+      <p className="success-note" role="status">
+        현재 상태: {hasKey ? "AI 키 설정됨" : "예시 모드"}
+      </p>
+      <form onSubmit={save} noValidate>
+        <label>
+          Gemini API 키
+          <input
+            type="password"
+            value={key}
+            onChange={(e) => {
+              setKey(e.target.value);
+              setError("");
+            }}
+            placeholder={hasKey ? "새 키를 입력하면 기존 키를 대체해요" : "Gemini API 키 입력"}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            aria-invalid={!!error}
+            aria-describedby={error ? "ai-key-error" : undefined}
+          />
+        </label>
+        {error && <p className="field-error" id="ai-key-error" role="alert">{error}</p>}
+        <Button variant="primary" className="large full" type="submit" disabled={!key.trim()}>
+          키 저장
+        </Button>
+        {hasKey && (
+          <Button className="large full" type="button" onClick={remove}>
+            키 삭제
+          </Button>
+        )}
+      </form>
+      <p className="auth-demo">
+        HTTPS 연결에서만 전송해요. 공용 PC에서는 사용 후 반드시 키를 삭제해 주세요.
+      </p>
+    </Modal>
   );
 }
 function AuthModal({

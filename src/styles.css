@@ -252,6 +252,20 @@ button:not(:disabled):hover {
   align-items: center;
   gap: 4px;
 }
+.header-actions .button.ai-key-button {
+  padding: 0 10px;
+  font-size: 12px;
+}
+.ai-key-status {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: none;
+}
+.ai-key-status.configured {
+  background: var(--accent);
+}
 .user-name {
   margin-right: 0;
 }
@@ -919,6 +933,22 @@ button:not(:disabled):hover {
   line-height: 1.5;
   text-align: center;
   color: var(--muted);
+}
+.ai-key-modal .dialog {
+  gap: 14px;
+}
+.ai-key-modal .success-note {
+  width: 100%;
+  text-align: center;
+}
+.ai-key-modal form {
+  gap: 12px;
+}
+.ai-key-modal form .button {
+  border-color: #000;
+}
+.ai-key-modal form .button.primary {
+  border-color: transparent;
 }
 .idea-modal {
   background: #0007;
@@ -1669,6 +1699,10 @@ button:not(:disabled):hover {
   .header-actions .button {
     min-height: 36px;
     padding: 0 20px;
+  }
+  .header-actions .button.ai-key-button {
+    padding: 0 8px;
+    font-size: 11px;
   }
   .header-actions .history-button {
     padding: 0;

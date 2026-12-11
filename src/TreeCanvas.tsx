@@ -172,6 +172,7 @@ export default function TreeCanvas({
           t = await api.wordTree(categoryId, sessionId);
           if (alive) setTree(t);
         }
+        if (alive) update({ ...session, words: t.pinned });
       } catch (e) {
         if (alive) setLoadError(messageOf(e));
       } finally {
@@ -207,7 +208,11 @@ export default function TreeCanvas({
     let alive = true;
     api
       .wordTree(categoryId, sessionId)
-      .then((t) => alive && setTree(t))
+      .then((t) => {
+        if (!alive) return;
+        setTree(t);
+        update({ ...session, words: t.pinned });
+      })
       .catch(() => {});
     return () => {
       alive = false;
@@ -300,10 +305,25 @@ export default function TreeCanvas({
     }
   }
 
-  const toggle = (word: string) => {
-    if (session.words.includes(word)) update({ ...session, words: session.words.filter((w) => w !== word) });
-    else if (session.words.length === 3) notify("단어는 3개까지 고정할 수 있어요. 기존 단어를 해제해 주세요.");
-    else update({ ...session, words: [...session.words, word] });
+  const toggle = async (word: string) => {
+    if (!sessionId || !categoryId) return;
+    const pinned = session.words.includes(word);
+    if (!pinned && session.words.length === 3) {
+      notify("단어는 3개까지 고정할 수 있어요. 기존 단어를 해제해 주세요.");
+      return;
+    }
+    try {
+      const r = pinned
+        ? await api.unpinWord(sessionId, categoryId, word)
+        : await api.pinWord(sessionId, categoryId, word);
+      update({ ...session, words: r.pinned });
+    } catch (e) {
+      notify(
+        e instanceof api.ApiError && e.code === "TOO_MANY_PINNED"
+          ? "단어는 3개까지 고정할 수 있어요. 기존 단어를 해제해 주세요."
+          : messageOf(e),
+      );
+    }
   };
 
   function down(e: ReactPointerEvent) {

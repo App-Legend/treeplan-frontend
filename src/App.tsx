@@ -301,16 +301,25 @@ function Experience({ route }: { route: string }) {
           break;
         case "TREE_RESET":
           if (mine) break;
-          // 팀원이 초기화하면 지워진 단어는 내 고정에서도 뺀다
           setSession((prev) => {
             if (prev.categoryId !== e.data.categoryId) return prev;
-            const kept = (e.data.kept as string[] | undefined) ?? [];
-            const next = { ...prev, words: prev.words.filter((w) => kept.includes(w)), drawId: undefined, drawWords: undefined };
+            const pinned = (e.data.pinned as string[] | undefined) ?? [];
+            const next = { ...prev, words: pinned, drawId: undefined, drawWords: undefined };
             writeLocal("session", next);
             return next;
           });
           setLiveKey((k) => k + 1);
           notify("팀원이 트리를 초기화했어요.");
+          break;
+        case "WORDS_PINNED":
+          setSession((prev) => {
+            if (prev.categoryId !== e.data.categoryId) return prev;
+            const next = { ...prev, words: (e.data.pinned as string[] | undefined) ?? [] };
+            writeLocal("session", next);
+            return next;
+          });
+          if (!mine)
+            notify(`${name}님이 '${String(e.data.word ?? "")}'를 ${e.data.action === "PIN" ? "고정" : "해제"}했어요.`);
           break;
         case "MEMBER_JOINED":
         case "MEMBER_LEFT":
@@ -397,20 +406,32 @@ function Experience({ route }: { route: string }) {
       reroll: 0,
     });
   }
-  const unfix = (i: number) =>
-    updateSession({ ...session, words: session.words.filter((_, n) => n !== i) });
+  const unfix = async (i: number) => {
+    const word = session.words[i];
+    if (!word) return;
+    if (preview) {
+      updateSession({ ...session, words: session.words.filter((_, n) => n !== i) });
+      return;
+    }
+    if (!session.sessionId || !session.categoryId) return;
+    try {
+      const r = await api.unpinWord(session.sessionId, session.categoryId, word);
+      updateSession({ ...session, words: r.pinned });
+    } catch (e) {
+      notify(errorText(e));
+    }
+  };
   /** 트리 초기화: 이 분야에서 뻗은 단어를 모두 지우고, 고정한 단어도 비운 뒤 처음처럼 다시 뻗는다 */
   async function resetTree() {
     setOverlay(null);
     if (!session.sessionId || !session.categoryId) return;
-    const keep = keepFixed ? session.words : [];
     try {
-      const r = await api.resetTree(session.sessionId, session.categoryId, keep);
+      const r = await api.resetTree(session.sessionId, session.categoryId, keepFixed);
       // reroll 값을 바꾸면 트리 캔버스가 다시 불러오고, 단어가 없는 하위 카테고리는 자동으로 다시 뻗는다
-      updateSession({ ...session, words: r.kept, drawId: undefined, drawWords: undefined, reroll: session.reroll + 1 });
+      updateSession({ ...session, words: r.pinned, drawId: undefined, drawWords: undefined, reroll: session.reroll + 1 });
       notify(
-        r.kept.length
-          ? `고정한 단어 ${r.kept.length}개를 남기고 나머지를 초기화했어요.`
+        r.pinned.length
+          ? `고정한 단어 ${r.pinned.length}개를 남기고 나머지를 초기화했어요.`
           : "트리를 초기화했어요. 새 단어를 뻗고 있어요.",
       );
     } catch (e) {

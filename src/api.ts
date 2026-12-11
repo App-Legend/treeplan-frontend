@@ -164,7 +164,8 @@ export type CategoryDto = { id: number; name: string; slug: string };
 export type WordDto = { id: number; text: string; children: WordDto[] };
 /** wordCount: 뻗은 단어 수, expandCount: 뻗은 횟수, remaining: 더 뻗을 수 있는 횟수 */
 export type WordGroup = { id: number; text: string; wordCount: number; expandCount: number; remaining: number; children: WordDto[] };
-export type WordTree = { categoryId: number; name: string; wordCount: number; maxExpandsPerRoot: number; groups: WordGroup[] };
+export type WordTree = { categoryId: number; name: string; wordCount: number; maxExpandsPerRoot: number; groups: WordGroup[]; pinned: string[] };
+type PinsResponse = { categoryId: number; pinned: string[] };
 export type Expand = { parentId: number; rootId: number; words: WordDto[]; rootWordCount: number; expandCount: number; remaining: number; aiMode: string };
 export type Member = { userId: number; name: string; role: "OWNER" | "MEMBER"; joinedAt: string };
 export type SessionInfo = {
@@ -232,12 +233,16 @@ export type HistoryItem = {
 export const categories = () => call<CategoryDto[]>("GET", "/categories");
 export const wordTree = (categoryId: number, sessionId: number) =>
   call<WordTree>("GET", `/categories/${categoryId}/words?sessionId=${sessionId}`);
-/** keep: 남길 단어(고정한 단어). 주면 그 단어는 하위 카테고리 바로 아래로 올라가고 나머지만 지워진다 */
-export const resetTree = (sessionId: number, categoryId: number, keep: string[] = []) =>
-  call<{ categoryId: number; deleted: number; kept: string[] }>(
+/** keepPinned가 true면 서버에 저장된 팀 공용 고정 단어를 남기고 나머지만 지운다 */
+export const resetTree = (sessionId: number, categoryId: number, keepPinned = false) =>
+  call<{ categoryId: number; deleted: number; kept: string[]; pinned: string[] }>(
     "DELETE",
-    `/sessions/${sessionId}/categories/${categoryId}/words${keep.length ? "?" + keep.map((w) => "keep=" + encodeURIComponent(w)).join("&") : ""}`,
+    `/sessions/${sessionId}/categories/${categoryId}/words${keepPinned ? "?keepPinned=true" : ""}`,
   );
+export const pinWord = (sessionId: number, categoryId: number, word: string) =>
+  call<PinsResponse>("POST", `/sessions/${sessionId}/categories/${categoryId}/pins`, { word });
+export const unpinWord = (sessionId: number, categoryId: number, word: string) =>
+  call<PinsResponse>("DELETE", `/sessions/${sessionId}/categories/${categoryId}/pins?word=${encodeURIComponent(word)}`);
 export const expand = (nodeId: number, sessionId: number, count = 3) =>
   call<Expand>("POST", `/words/${nodeId}/expand`, { sessionId, count });
 

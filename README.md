@@ -32,6 +32,8 @@ VITE_BASE=/team2/ VITE_API_BASE=/team2/api npm run build
 
 `VITE_BASE`는 배포용 빌드에만 씁니다. 로컬 개발 서버는 기본 `/`와 `/api` 프록시를 그대로 사용합니다.
 
+PR과 `main` push 때는 [CI](.github/workflows/ci.yml)가 위 `/team2/` 설정으로 빌드(타입 검사 포함)가 되는지 확인합니다. 백엔드 배포가 이 레포 `main`을 받아 빌드하므로, 빌드가 깨진 코드가 머지되지 않게 합니다.
+
 ## 구현 범위
 
 - Figma의 PC 24개 상태와 대응하는 M 모바일 24개 상태. `README · 수정 사항 반영표`는 제외했습니다.

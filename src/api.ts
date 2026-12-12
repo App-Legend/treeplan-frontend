@@ -4,6 +4,7 @@
 
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "/api";
 const AUTH_KEY = "treeplan.auth";
+const GEMINI_KEY = "treeplan.geminiKey";
 
 export type UserInfo = { id: number; email: string | null; name: string; guest: boolean };
 type Auth = { accessToken: string; refreshToken: string; user: UserInfo };
@@ -70,7 +71,15 @@ async function ensureAuth() {
   await guestPromise;
 }
 
-async function raw(method: string, path: string, body?: unknown, token?: string) {
+async function raw(method: string, path: string, body?: unknown, token?: string, withGeminiKey = false) {
+  const geminiKey = withGeminiKey ? readGeminiKey() : null;
+  if (geminiKey) {
+    const target = new URL(BASE, location.href);
+    const local = ["localhost", "127.0.0.1"].includes(target.hostname);
+    if (target.protocol !== "https:" && !local) {
+      throw new ApiError(0, "INSECURE_AI_KEY", "AI 키는 HTTPS 연결에서만 전송할 수 있어요.");
+    }
+  }
   let res: Response;
   try {
     res = await fetch(BASE + path, {
@@ -78,6 +87,7 @@ async function raw(method: string, path: string, body?: unknown, token?: string)
       headers: {
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(token ? { Authorization: "Bearer " + token } : {}),
+        ...(geminiKey ? { "X-Gemini-Key": geminiKey } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
@@ -128,10 +138,10 @@ async function refresh(): Promise<boolean> {
   return refreshing;
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, withGeminiKey = false): Promise<T> {
   await ensureAuth();
   try {
-    return (await raw(method, path, body, auth!.accessToken)) as T;
+    return (await raw(method, path, body, auth!.accessToken, withGeminiKey)) as T;
   } catch (e) {
     if (!(e instanceof ApiError) || e.status !== 401) throw e;
     if (!(await refresh())) {
@@ -139,9 +149,20 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
       setAuth(null);
       await ensureAuth();
     }
-    return (await raw(method, path, body, auth!.accessToken)) as T;
+    return (await raw(method, path, body, auth!.accessToken, withGeminiKey)) as T;
   }
 }
+
+function readGeminiKey() {
+  try {
+    return localStorage.getItem(GEMINI_KEY)?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+export const hasGeminiKey = () => !!readGeminiKey();
+export const saveGeminiKey = (key: string) => localStorage.setItem(GEMINI_KEY, key);
+export const deleteGeminiKey = () => localStorage.removeItem(GEMINI_KEY);
 
 // ---------- 인증 ----------
 export async function login(email: string, password: string) {
@@ -244,7 +265,7 @@ export const pinWord = (sessionId: number, categoryId: number, word: string) =>
 export const unpinWord = (sessionId: number, categoryId: number, word: string) =>
   call<PinsResponse>("DELETE", `/sessions/${sessionId}/categories/${categoryId}/pins?word=${encodeURIComponent(word)}`);
 export const expand = (nodeId: number, sessionId: number, count = 3) =>
-  call<Expand>("POST", `/words/${nodeId}/expand`, { sessionId, count });
+  call<Expand>("POST", `/words/${nodeId}/expand`, { sessionId, count }, true);
 
 export const createSession = (name: string) => call<{ sessionId: number; name: string; teamCode: string | null }>("POST", "/sessions", { name });
 export const joinSession = (teamCode: string) => call<{ sessionId: number; name: string }>("POST", "/sessions/join", { teamCode });
@@ -252,11 +273,12 @@ export const sessionInfo = (id: number) => call<SessionInfo>("GET", `/sessions/$
 
 export const draw = (sessionId: number, categoryId: number, fixedWords: string[] = []) =>
   call<Draw>("POST", `/sessions/${sessionId}/draws`, { categoryIds: [categoryId], fixedWords });
-export const generateIdea = (drawId: number) => call<Idea>("POST", `/draws/${drawId}/idea`);
-export const createResult = (ideaId: number) => call<Result>("POST", `/ideas/${ideaId}/result`);
+export const generateIdea = (drawId: number) => call<Idea>("POST", `/draws/${drawId}/idea`, undefined, true);
+export const createResult = (ideaId: number) => call<Result>("POST", `/ideas/${ideaId}/result`, undefined, true);
 export const getResult = (id: number) => call<Result>("GET", `/results/${id}`);
 export const updateResult = (id: number, items: Record<string, string>) => call<Result>("PATCH", `/results/${id}`, { items });
-export const regenerate = (id: number, feedback: string) => call<Result>("POST", `/results/${id}/regenerate`, { feedback });
+export const regenerate = (id: number, feedback: string) =>
+  call<Result>("POST", `/results/${id}/regenerate`, { feedback }, true);
 export const deleteResult = (id: number) => call<{ success: boolean }>("DELETE", `/results/${id}`);
 export const history = (q: string, categoryId: number | null) =>
   call<{ items: HistoryItem[]; nextCursor: string | null }>(

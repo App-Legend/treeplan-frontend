@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
+/** 배포 기준 경로(/team2/ 등)에 맞춰 public 자산 주소 만든다 */
+export const asset = (file: string) => `${import.meta.env.BASE_URL}assets/${file}`;
 export const icons = {
   history: "682f8",
   copy: "37fce",
@@ -20,7 +22,7 @@ export const icons = {
 export function Icon({ name }: { name: keyof typeof icons }) {
   return (
     <span className="icon">
-      <img src={`/assets/${icons[name]}.svg`} alt="" draggable="false" />
+      <img src={asset(`${icons[name]}.svg`)} alt="" draggable="false" />
     </span>
   );
 }
@@ -50,8 +52,8 @@ export function Numbered({ n, children }: { n: string; children: ReactNode }) {
 export function Logo() {
   return (
     <picture>
-      <source media="(max-width:767px)" srcSet="/assets/91486.svg" />
-      <img className="logo" src="/assets/5d465.svg" alt="treeplan." />
+      <source media="(max-width:767px)" srcSet={asset("91486.svg")} />
+      <img className="logo" src={asset("5d465.svg")} alt="treeplan." />
     </picture>
   );
 }

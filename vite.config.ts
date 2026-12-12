@@ -7,6 +7,8 @@ export default defineConfig(({ mode }) => {
   const target =
     process.env.VITE_API_TARGET ?? root.VITE_API_TARGET ?? `http://localhost:${root.PORT || 8080}`;
   return {
+    // /team2/ 처럼 하위 경로에 배포할 때만 VITE_BASE를 지정한다 (기본 /)
+    base: process.env.VITE_BASE ?? root.VITE_BASE ?? "/",
     plugins: [react()],
     build: { sourcemap: true },
     server: {

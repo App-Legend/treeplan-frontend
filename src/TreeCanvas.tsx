@@ -3,7 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import * as api from "./api";
 import type { WordDto, WordTree } from "./api";
 import type { Session } from "./data";
-import { Icon, Numbered } from "./ui";
+import { Icon, Numbered, asset } from "./ui";
 
 // 서버의 단어 트리(뿌리 3개 + 세션에서 AI가 뻗은 단어)를 받아 위치를 계산해 그린다.
 // 단어 길이와 가지 수에 맞춰 각 가지가 차지하는 폭을 계산하므로 노드가 서로 겹치지 않는다.
@@ -404,8 +404,8 @@ export default function TreeCanvas({
     >
       <div className="dot-grid" aria-hidden="true">
         <picture>
-          <source media="(max-width:767px)" srcSet="/assets/021e2.svg" />
-          <img src="/assets/6f452.svg" alt="" />
+          <source media="(max-width:767px)" srcSet={asset("021e2.svg")} />
+          <img src={asset("6f452.svg")} alt="" />
         </picture>
       </div>
       <div className="canvas-label">
@@ -464,8 +464,8 @@ export default function TreeCanvas({
         <div className="empty-tree">
           <span className="mark-box">
             <picture>
-              <source media="(max-width:767px)" srcSet="/assets/25002.svg" />
-              <img src="/assets/e9a2a.svg" alt="" />
+              <source media="(max-width:767px)" srcSet={asset("25002.svg")} />
+              <img src={asset("e9a2a.svg")} alt="" />
             </picture>
           </span>
           <h3>위에서 분야를 먼저 골라 주세요</h3>

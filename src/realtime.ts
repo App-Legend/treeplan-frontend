@@ -28,8 +28,8 @@ export function subscribeSession(
   const connect = () => {
     const token = getToken();
     if (!token || stopped) return;
-    // VITE_API_BASE가 있으면 그 백엔드로, 없으면 화면 주소의 /api/ws로 붙는다
-    const url = new URL(((import.meta.env.VITE_API_BASE as string | undefined) ?? "/api") + "/ws", location.href);
+    // VITE_API_BASE가 있으면 그 백엔드로, 없으면 배포 기준 경로 아래의 api/ws로 붙는다
+    const url = new URL(((import.meta.env.VITE_API_BASE as string | undefined) ?? `${import.meta.env.BASE_URL}api`) + "/ws", location.href);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     ws = new WebSocket(url);
     ws.onopen = () => {

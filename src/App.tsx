@@ -66,6 +66,7 @@ function toPlan(r: api.Result): Plan {
   return {
     id: String(r.resultId),
     resultId: r.resultId,
+    resultSessionId: r.sessionId,
     title: r.title,
     category: r.categoryName as Category,
     words: r.words,
@@ -78,6 +79,24 @@ function toPlan(r: api.Result): Plan {
     canDelete: r.canDelete,
     author: r.authorName,
     aiMode: r.aiMode,
+    versions: r.itemVersions,
+  };
+}
+/** RESULT_UPDATED 알림의 items 한 칸 */
+type ResultUpdateItem = { content?: string; version?: number };
+/** 팀원이 고친 칸을 화면 상태에 반영한다 (바뀐 칸만, 버전도 함께) */
+function applyResultUpdate(p: Plan, items: Record<string, ResultUpdateItem>): Plan {
+  return {
+    ...p,
+    sections: p.sections.map((s, i) => {
+      const k = p.keys?.[i];
+      const it = k ? items[k] : undefined;
+      return it && typeof it.content === "string" ? { ...s, body: it.content } : s;
+    }),
+    versions: Object.entries(items).reduce(
+      (v, [k, it]) => (typeof it.version === "number" ? { ...v, [k]: it.version } : v),
+      { ...p.versions },
+    ),
   };
 }
 type IdeaView = {
@@ -176,6 +195,11 @@ function Experience({ route }: { route: string }) {
   const [filter, setFilter] = useState("전체");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 실시간 알림 콜백이 오래된 상태를 보지 않도록 현재 편집 여부·결과를 ref로 유지한다 */
+  const editingRef = useRef(false);
+  const resultRef = useRef<Plan | undefined>(undefined);
+  /** 편집 중에 팀원이 고친 칸이 있으면 편집이 끝난 뒤 서버에서 다시 불러온다 */
+  const staleRef = useRef(false);
   const [returnAfterLogin, setReturnAfterLogin] = useState(false);
   const [catIds, setCatIds] = useState<Record<string, number>>({});
   const [idea, setIdea] = useState<IdeaView | null>(null);
@@ -253,6 +277,9 @@ function Experience({ route }: { route: string }) {
     : serverResult && serverResult.id === resultId
       ? serverResult
       : undefined;
+  // 실시간 알림 핸들러가 최신 상태를 보도록 ref 동기화
+  editingRef.current = page === "result" && mode === "edit";
+  resultRef.current = page === "result" ? result : undefined;
   const notify = (message: string, action?: { label: string; run: () => void }) => {
     setToast(message);
     setToastAction(action ?? null);
@@ -363,10 +390,37 @@ function Experience({ route }: { route: string }) {
       })
       .finally(() => setResultLoading(false));
   }, [page, resultId, user]);
+  /** 팀원이 고친 실행안 칸을 화면에 반영한다 (RESULT_UPDATED).
+   * 편집 중인 칸은 덮어쓰지 않고, 편집이 끝난 뒤 서버에서 다시 불러온다. */
+  const handleResultUpdated = (e: { data: Record<string, unknown> }) => {
+    const byUserId = e.data.byUserId;
+    if (byUserId === api.currentUser()?.id) return; // 내가 고친 것은 이미 반영돼 있다
+    const resultId = Number(e.data.resultId);
+    const shown = resultRef.current;
+    if (!shown || shown.resultId !== resultId) return; // 지금 보는 실행안이 아니면 무시
+    const items = (e.data.items ?? {}) as Record<string, ResultUpdateItem>;
+    const keys = Object.keys(items);
+    if (!keys.length) return;
+    const byName = String(e.data.byName ?? "팀원");
+    // 알림 문구의 칸 이름: items의 첫 키에 대응하는 양식 항목 이름
+    const labelOf = (key: string) =>
+      shown.sections[shown.keys?.indexOf(key) ?? -1]?.title ?? key;
+    // 지금 편집 중이면 입력 중인 내용을 지우지 않는다. 안내만 띄우고 편집이 끝나면 새로 불러온다.
+    if (editingRef.current) {
+      staleRef.current = true;
+      notify(`${byName}님이 '${labelOf(keys[0])}' 칸을 고쳤어요. 편집이 끝나면 최신 내용을 불러올게요.`);
+      return;
+    }
+    setServerResult((prev) => (prev && prev.resultId === resultId ? applyResultUpdate(prev, items) : prev));
+    notify(`${byName}님이 '${labelOf(keys[0])}' 칸을 고쳤어요.`);
+  };
   // 실시간 알림: 팀원이 한 일을 새로고침 없이 반영한다 (내가 한 일은 이미 반영돼 있으니 건너뜀)
+  // 세션 화면과 실행안 화면 모두 구독한다 (실행안 화면도 같은 세션 채널을 통해 RESULT_UPDATED를 받는다)
   useEffect(() => {
-    if (preview || page !== "session" || !session.sessionId) return;
-    const sid = session.sessionId;
+    if (preview) return;
+    const sid =
+      page === "session" ? session.sessionId : page === "result" ? serverResult?.resultSessionId : undefined;
+    if (!sid) return;
     return subscribeSession(sid, api.accessToken, (e) => {
       const me = api.currentUser()?.id;
       const mine = e.data.byUserId === me || e.data.userId === me || e.data.authorId === me;
@@ -407,12 +461,15 @@ function Experience({ route }: { route: string }) {
         case "RESULT_CREATED":
           if (!mine) notify(`${name}님이 실행안 '${String(e.data.title ?? "")}'을 만들었어요. 히스토리에서 볼 수 있어요.`);
           break;
+        case "RESULT_UPDATED":
+          handleResultUpdated(e);
+          break;
         case "SESSION_CLOSED":
           notify("방장이 세션을 종료했어요. 결과는 볼 수 있지만 새로 만들 수는 없어요.");
           break;
       }
     });
-  }, [page, session.sessionId, user]);
+  }, [page, session.sessionId, serverResult?.resultSessionId, user]);
   async function refreshSession(id: number, base: Session = session) {
     const info = await api.sessionInfo(id);
     const me = api.currentUser()?.id;
@@ -621,6 +678,12 @@ function Experience({ route }: { route: string }) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     notify(format + " 파일로 내보냈어요.");
   }
+  /** 편집 중에 팀원이 고친 칸이 있으면 편집이 끝난 뒤 서버에서 최신 내용을 다시 불러온다 */
+  function reloadIfStale(resultId: number) {
+    if (!staleRef.current) return;
+    staleRef.current = false;
+    api.getResult(resultId).then((r) => setServerResult(toPlan(r))).catch(() => {});
+  }
   function saveEdit() {
     if (!edit.title.trim()) {
       notify("제목을 입력해 주세요.");
@@ -628,12 +691,24 @@ function Experience({ route }: { route: string }) {
     }
     const next = { ...edit, title: edit.title.trim() };
     if (!preview && result?.resultId && result.keys) {
-      const items = Object.fromEntries(result.keys.map((k, i) => [k, edit.sections[i].body]));
+      // 서버에는 고친 칸만 보낸다 (안 보내면 팀원에게 바뀌지 않은 칸까지 알림이 간다)
+      const items = Object.fromEntries(
+        result.keys
+          .map((k, i) => [k, edit.sections[i].body] as const)
+          .filter(([, body], i) => body !== result.sections[i].body),
+      );
+      if (!Object.keys(items).length) {
+        setMode("view");
+        reloadIfStale(result.resultId);
+        notify("바뀐 내용이 없어요.");
+        return;
+      }
       api
         .updateResult(result.resultId, items)
         .then((r) => {
           setServerResult(toPlan(r));
           setMode("view");
+          reloadIfStale(r.resultId);
           notify("변경 사항을 저장했어요.");
         })
         .catch((e) => notify(errorText(e)));
@@ -1337,7 +1412,14 @@ function Experience({ route }: { route: string }) {
               ) : mode === "edit" ? (
                 <div className="edit-actions">
                   <p>직접 수정 중이에요. 저장해야 변경 사항이 반영돼요.</p>
-                  <Button onClick={() => setMode("view")}>취소</Button>
+                  <Button
+                    onClick={() => {
+                      setMode("view");
+                      if (result?.resultId) reloadIfStale(result.resultId);
+                    }}
+                  >
+                    취소
+                  </Button>
                   <Button variant="primary" onClick={saveEdit}>
                     저장
                   </Button>

@@ -3,7 +3,7 @@
 // 화면은 듣기만 한다(보내기는 서버가 막음). 연결이 끊기면 3초 뒤 다시 붙는다.
 
 export type SessionEvent = {
-  type: "MEMBER_JOINED" | "MEMBER_LEFT" | "TREE_EXPANDED" | "TREE_RESET" | "WORDS_PINNED" | "RESULT_CREATED" | "SESSION_CLOSED";
+  type: "MEMBER_JOINED" | "MEMBER_LEFT" | "TREE_EXPANDED" | "TREE_RESET" | "WORDS_PINNED" | "RESULT_CREATED" | "RESULT_UPDATED" | "SESSION_CLOSED";
   sessionId: number;
   at: string;
   data: Record<string, unknown>;
@@ -27,7 +27,12 @@ export function subscribeSession(
 
   const connect = () => {
     const token = getToken();
-    if (!token || stopped) return;
+    if (stopped) return;
+    // 로그인·게스트 토큰이 아직 없으면(첫 요청 전) 조금 뒤에 다시 붙는다
+    if (!token) {
+      retry = setTimeout(connect, 3000);
+      return;
+    }
     // VITE_API_BASE가 있으면 그 백엔드로, 없으면 배포 기준 경로 아래의 api/ws로 붙는다
     const url = new URL(((import.meta.env.VITE_API_BASE as string | undefined) ?? `${import.meta.env.BASE_URL}api`) + "/ws", location.href);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";

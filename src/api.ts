@@ -295,6 +295,8 @@ export type Result = {
   aiMode: string;
   saved: boolean;
   loginPrompt: string | null;
+  /** 항목별 수정 횟수. 화면이 마지막으로 본 값(기준 버전) */
+  itemVersions?: Record<string, number>;
 };
 export type HistoryItem = {
   type: "RESULT" | "IDEA";

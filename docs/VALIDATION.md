@@ -31,3 +31,10 @@ Safari/Firefox 및 실제 휴대기기에서 별도로 검사하지 않았습니
 - 백엔드 `dev-registry.yml`(dev 브랜치)이 `workflow_dispatch` 입력을 받고 `Frontend commit`을 실행 요약에 표시하는 것을 확인했습니다. 백엔드 워크플로 상태는 `active`입니다.
 - `VITE_BASE=/team2/ VITE_API_BASE=/team2/api npm run build` 통과.
 - 실제 배포 반영은 이 저장소의 `main` 머지 뒤에만 일어나므로 이 시점에서는 확인하지 않았습니다. 토큰의 백엔드 저장소 Actions 쓰기 권한은 시크릿 등록 시점(12/12) 이후 변경 여부를 확인하지 않았습니다.
+
+## 실행안 실시간 반영 (RESULT_UPDATED) (2026-12-13)
+
+- `tsc -b` 타입 검사와 `VITE_BASE=/team2/ VITE_API_BASE=/team2/api npm run build` 통과.
+- `applyResultUpdate`(칸 반영+버전 병합)와 `saveEdit`의 "고친 칸만 전송" diff를 로컬에서 단위 검증 — 전체 케이스 통과.
+- 라이브 서버(`https://daelim.minq.live/team2/api`)에서 실제 검증: 게스트 세션 생성 → 트리 확장 → draw → idea → result → WebSocket 구독 후 PATCH. 서버가 보낸 `RESULT_UPDATED`가 `{resultId, byUserId, byName, items:{concept:{content,version}}}` 형식으로 정확히 도착하고, `GET /results/{id}` 응답에 `itemVersions`가 포함됨을 확인.
+- 두 계정(팀원) 간 실시간 전달 시나리오는 실행하지 않았습니다 — 배포 주소에서 수동 검증 필요. 특히 "편집 중인 칸 입력이 사라지지 않는지"를 두 브라우저로 확인할 것.

@@ -32,7 +32,7 @@ VITE_BASE=/team2/ VITE_API_BASE=/team2/api npm run build
 
 `VITE_BASE`는 배포용 빌드에만 씁니다. 로컬 개발 서버는 기본 `/`와 `/api` 프록시를 그대로 사용합니다.
 
-PR과 `main` push 때는 [CI](.github/workflows/ci.yml)가 위 `/team2/` 설정으로 빌드(타입 검사 포함)가 되는지 확인합니다. 백엔드 배포가 이 레포 `main`을 받아 빌드하므로, 빌드가 깨진 코드가 머지되지 않게 합니다.
+PR과 `main` push 때는 [CI](.github/workflows/ci.yml)가 위 `/team2/` 설정으로 빌드(타입 검사 포함)가 되는지 확인합니다. 백엔드 배포가 이 레포 `main`을 받아 빌드하므로, 빌드가 깨진 코드가 머지되지 않게 합니다. `main` push는 빌드가 통과하면 백엔드 dev 배포도 자동으로 요청하므로, 몇 분 뒤 배포 주소(`https://daelim.minq.live/team2/`)에 반영됩니다. 반영 여부는 백엔드 Actions의 Dev Registry 실행 요약의 `Frontend commit`에서 확인하세요.
 
 ## 구현 범위
 

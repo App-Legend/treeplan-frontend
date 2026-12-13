@@ -15,3 +15,10 @@
 ## 검증 한계
 
 Safari/Firefox 및 실제 휴대기기에서 별도로 검사하지 않았습니다. 터치 제스처는 구현되어 있으나 실제 기기의 멀티터치 검증은 하지 않았습니다. TXT는 MD와 동일한 다운로드 경로를 사용하지만 별도 파일 저장 확인은 하지 않았습니다. PDF는 인쇄 스타일과 브라우저 인쇄 기능을 사용하며 실제 PDF 저장까지 자동 검사하지 않았습니다. 인증·AI·협업 서버는 범위에 포함되지 않아 관련 서버 통합 검사는 없습니다.
+
+## AI 키 확인 (2026-12-13)
+
+- `npm run build`(타입 검사 + 빌드) 통과.
+- CI와 같은 `VITE_BASE=/team2/ VITE_API_BASE=/team2/api npm run build` 통과, 자산 주소 `/team2/assets/…` 확인, 루트 `/assets/` 주소 0개.
+- 키 확인 API는 백엔드 PR(App-Legend/treeplan-backend#36)가 아직 머지되지 않아 실제 응답으로 확인하지 못했습니다. 응답 형식은 해당 PR의 `POST /api/ai/key-check`(`aiEnabled`/`source`/`mode`/`wordMode`)에 맞춰 구현했습니다.
+- 키 값은 `localStorage`에만 저장되고 요청 헤더(`X-Gemini-Key`)로만 전송됩니다. `console.*` 출력은 없습니다.

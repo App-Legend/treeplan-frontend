@@ -98,12 +98,18 @@ export default function TreeCanvas({
   update,
   notify,
   liveKey = 0,
+  openAiKey,
+  onAiMode,
 }: {
   session: Session;
   update: (s: Session) => void;
-  notify: (s: string) => void;
+  notify: (s: string, action?: { label: string; run: () => void }) => void;
   /** 팀원이 트리를 바꿨다는 알림이 오면 늘어나는 값. 화면을 비우지 않고 트리만 다시 불러온다 */
   liveKey?: number;
+  /** 저장된 AI 키가 거절됐을 때 설정 창을 여는 콜백 */
+  openAiKey?: () => void;
+  /** AI 요청이 성공하면 응답의 aiMode("gemini:…" / "mock")를 알려 키 상태를 맞춘다 */
+  onAiMode?: (mode: string) => void;
 }) {
   const mobile = () => matchMedia("(max-width:767px)").matches;
   const [small, setSmall] = useState(mobile);
@@ -128,6 +134,11 @@ export default function TreeCanvas({
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef({ x: 0, y: 0, px: 0, py: 0, distance: 0, zoom: 1 });
   const { sessionId, categoryId } = session;
+  /** 저장된 AI 키가 거절됐으면 설정 창으로 가는 안내를 붙인다 */
+  const aiKeyAction = (e: unknown) =>
+    api.isInvalidAiKey(e) && openAiKey
+      ? { label: "AI 키 설정", run: openAiKey }
+      : undefined;
 
   useEffect(() => {
     const media = matchMedia("(max-width:767px)");
@@ -167,8 +178,10 @@ export default function TreeCanvas({
         if (empty.length > 0) {
           setBusy(new Set(empty.map((g) => g.id)));
           const results = await Promise.allSettled(empty.map((g) => api.expand(g.id, sessionId, WORDS_PER_EXPAND)));
+          const ok = results.find((r) => r.status === "fulfilled") as PromiseFulfilledResult<api.Expand> | undefined;
+          if (ok) onAiMode?.(ok.value.aiMode);
           const failed = results.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
-          if (failed) notify(messageOf(failed.reason));
+          if (failed) notify(messageOf(failed.reason), aiKeyAction(failed.reason));
           t = await api.wordTree(categoryId, sessionId);
           if (alive) setTree(t);
         }
@@ -286,7 +299,8 @@ export default function TreeCanvas({
     if (!sessionId || !categoryId || busy.has(nodeId)) return;
     setBusy((b) => new Set(b).add(nodeId));
     try {
-      await api.expand(nodeId, sessionId, WORDS_PER_EXPAND);
+      const r = await api.expand(nodeId, sessionId, WORDS_PER_EXPAND);
+      onAiMode?.(r.aiMode);
       setCollapsed((c) => {
         if (!c.has(nodeId)) return c;
         const n = new Set(c);
@@ -295,7 +309,7 @@ export default function TreeCanvas({
       });
       setTree(await api.wordTree(categoryId, sessionId));
     } catch (e) {
-      notify(messageOf(e, `'${label}'에서 가지를 뻗지 못했어요.`));
+      notify(messageOf(e, `'${label}'에서 가지를 뻗지 못했어요.`), aiKeyAction(e));
     } finally {
       setBusy((b) => {
         const n = new Set(b);

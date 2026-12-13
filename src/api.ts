@@ -5,6 +5,7 @@
 const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? `${import.meta.env.BASE_URL}api`;
 const AUTH_KEY = "treeplan.auth";
 const GEMINI_KEY = "treeplan.geminiKey";
+const GEMINI_CHECK = "treeplan.geminiCheck";
 
 export type UserInfo = { id: number; email: string | null; name: string; guest: boolean };
 type Auth = { accessToken: string; refreshToken: string; user: UserInfo };
@@ -27,6 +28,8 @@ let auth: Auth | null = (() => {
   }
 })();
 const listeners = new Set<(u: UserInfo | null) => void>();
+/** 저장된 키가 거절됐을 때 알리는 구독자 (화면의 키 상태를 '확인 실패'로 바꾸는 데 쓴다) */
+const invalidKeyListeners = new Set<() => void>();
 function readStoredAuth(): Auth | null {
   try {
     return JSON.parse(localStorage.getItem(AUTH_KEY) || "null");
@@ -61,6 +64,13 @@ export function onAuthChange(l: (u: UserInfo | null) => void) {
   listeners.add(l);
   return () => listeners.delete(l);
 }
+/** 저장된 AI 키가 거절되면 호출됨 */
+export function onInvalidAiKey(l: () => void) {
+  invalidKeyListeners.add(l);
+  return () => {
+    invalidKeyListeners.delete(l);
+  };
+}
 
 let guestPromise: Promise<void> | null = null;
 async function ensureAuth() {
@@ -71,9 +81,19 @@ async function ensureAuth() {
   await guestPromise;
 }
 
-async function raw(method: string, path: string, body?: unknown, token?: string, withGeminiKey = false) {
-  const geminiKey = withGeminiKey ? readGeminiKey() : null;
-  if (geminiKey) {
+/**
+ * geminiKey 값이 true면 저장된 키를, 문자열이면 그 키를 그대로 헤더에 넣는다.
+ * false면 키를 보내지 않는다(서버 기본 상태를 확인).
+ */
+async function raw(
+  method: string,
+  path: string,
+  body?: unknown,
+  token?: string,
+  geminiKey: string | boolean = false,
+) {
+  const key = typeof geminiKey === "boolean" ? (geminiKey ? readGeminiKey() : null) : geminiKey;
+  if (key) {
     const target = new URL(BASE, location.href);
     const local = ["localhost", "127.0.0.1"].includes(target.hostname);
     if (target.protocol !== "https:" && !local) {
@@ -87,7 +107,7 @@ async function raw(method: string, path: string, body?: unknown, token?: string,
       headers: {
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(token ? { Authorization: "Bearer " + token } : {}),
-        ...(geminiKey ? { "X-Gemini-Key": geminiKey } : {}),
+        ...(key ? { "X-Gemini-Key": key } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
@@ -99,9 +119,14 @@ async function raw(method: string, path: string, body?: unknown, token?: string,
   if (!res.ok) {
     // 서버가 JSON 오류를 주지 않은 5xx = 개발 서버 프록시가 백엔드에 닿지 못한 경우가 대부분
     const unreachable = !data && res.status >= 500;
+    const code = data?.code ?? (unreachable ? "NETWORK" : "HTTP_" + res.status);
+    // 저장된 키로 한 AI 요청이 거절됐으면 화면의 키 상태를 '확인 실패'로 바꿉니다.
+    if (code === "INVALID_AI_KEY" && geminiKey === true) {
+      invalidKeyListeners.forEach((l) => l());
+    }
     throw new ApiError(
       res.status,
-      data?.code ?? (unreachable ? "NETWORK" : "HTTP_" + res.status),
+      code,
       data?.message ??
         (unreachable
           ? "서버에 연결하지 못했어요. 백엔드가 실행 중인지 확인해 주세요."
@@ -138,10 +163,15 @@ async function refresh(): Promise<boolean> {
   return refreshing;
 }
 
-async function call<T>(method: string, path: string, body?: unknown, withGeminiKey = false): Promise<T> {
+async function call<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  geminiKey: string | boolean = false,
+): Promise<T> {
   await ensureAuth();
   try {
-    return (await raw(method, path, body, auth!.accessToken, withGeminiKey)) as T;
+    return (await raw(method, path, body, auth!.accessToken, geminiKey)) as T;
   } catch (e) {
     if (!(e instanceof ApiError) || e.status !== 401) throw e;
     if (!(await refresh())) {
@@ -149,7 +179,7 @@ async function call<T>(method: string, path: string, body?: unknown, withGeminiK
       setAuth(null);
       await ensureAuth();
     }
-    return (await raw(method, path, body, auth!.accessToken, withGeminiKey)) as T;
+    return (await raw(method, path, body, auth!.accessToken, geminiKey)) as T;
   }
 }
 
@@ -161,8 +191,40 @@ function readGeminiKey() {
   }
 }
 export const hasGeminiKey = () => !!readGeminiKey();
+/** 저장된 키 값(확인 요청의 헤더로만 씁니다) */
+export const savedGeminiKey = () => readGeminiKey();
 export const saveGeminiKey = (key: string) => localStorage.setItem(GEMINI_KEY, key);
 export const deleteGeminiKey = () => localStorage.removeItem(GEMINI_KEY);
+
+/** AI 키가 Gemini에 의해 거절됐는지 (저장된 키가 잘못된 경우) */
+export const isInvalidAiKey = (e: unknown) => e instanceof ApiError && e.code === "INVALID_AI_KEY";
+
+/** 마지막으로 확인한 AI 키 상태(키 값은 저장하지 않습니다) */
+export type AiCheckRecord = { state: "ok" | "failed"; mode?: string; source?: string };
+export function readAiCheck(): AiCheckRecord | null {
+  try {
+    return JSON.parse(localStorage.getItem(GEMINI_CHECK) || "null");
+  } catch {
+    return null;
+  }
+}
+export function writeAiCheck(record: AiCheckRecord | null) {
+  try {
+    if (record) localStorage.setItem(GEMINI_CHECK, JSON.stringify(record));
+    else localStorage.removeItem(GEMINI_CHECK);
+  } catch {
+    /* 저장 공간이 없어도 이번 탭에서는 계속 동작 */
+  }
+}
+
+/** 키 확인 응답: source가 REQUEST_KEY면 방금 보낸 키, SERVER_KEY면 서버 키, MOCK면 예시 모드 */
+export type AiCheck = { aiEnabled: boolean; source: string; mode: string; wordMode?: string };
+/**
+ * 저장 전 확인도 할 수 있게 키 값을 헤더에 직접 넣습니다.
+ * key를 주지 않으면 서버 기본 상태(서버 키 또는 예시 모드)를 확인합니다.
+ */
+export const checkAiKey = (key?: string | null) =>
+  call<AiCheck>("POST", "/ai/key-check", undefined, key ?? false);
 
 // ---------- 인증 ----------
 export async function login(email: string, password: string) {

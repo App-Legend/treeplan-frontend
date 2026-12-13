@@ -44,3 +44,12 @@ Safari/Firefox 및 실제 휴대기기에서 별도로 검사하지 않았습니
 - 데스크톱 작업 화면의 프로필 옆에 `참여자 N명`을 표시합니다. 서버 세션의 `members.length`를 사용하고, 예시 화면에서는 기존처럼 팀 여부에 따라 1명 또는 2명을 보여줍니다.
 - 모바일 상단과 참여자 팝업도 같은 `memberCount` 값을 사용하도록 정리했습니다. 참여자 입장·퇴장 알림 뒤 기존 `refreshSession`이 세션 정보를 다시 불러오므로 인원 수도 함께 갱신됩니다.
 - `git diff --check` 통과. 타입 검사와 프로덕션 빌드는 자동 실행 권한이 거부되어 이번 변경에서는 확인하지 못했습니다. 데스크톱 표시와 두 계정 간 인원 수 갱신은 브라우저 수동 검증이 필요합니다.
+
+## 참여자 온라인·오프라인 표시 (2026-12-13)
+
+- 백엔드 `dev` 브랜치에 `members[].online`(`SessionDtos.MemberDto`)과 `MEMBER_ONLINE`/`MEMBER_OFFLINE`(`OnlineStatusListener`)이 구현되어 있음을 확인했습니다. 이벤트 payload는 `{ userId, name }`입니다.
+- 라이브 서버(`https://daelim.minq.live/team2/api`)의 `GET /sessions/{id}` 응답에서 `members[].online`이 실제로 내려오는 것을 확인했습니다.
+- `GET /sessions/{id}` 응답으로 처음 상태를 그리고, `MEMBER_ONLINE`/`MEMBER_OFFLINE` 알림은 해당 참여자의 상태만 바꿉니다(`withMemberOnline`). 세션 전체를 다시 불러오지 않습니다.
+- `withMemberOnline`/`onlineMemberCount` 단위 점검 — 대상 한 명만 바뀌고, 명단에 없는 사람이면 같은 객체를 반환하며, 온라인 수 계산이 맞는 경우 전체 통과.
+- `VITE_BASE=/team2/ VITE_API_BASE=/team2/api npm run build`(타입 검사 + 빌드) 통과.
+- 두 계정으로 탭을 닫고 몇 초 뒤 오프라인으로 바뀌는지, 화면에 점과 글자가 함께 보이는지는 브라우저 수동 검증이 필요합니다. 자동 검증에서 두 계정의 실시간 시나리오는 실행하지 못했습니다.

@@ -9,10 +9,12 @@ import {
   categories,
   initialSession,
   makePlan,
+  onlineMemberCount,
   readLocal,
   sampleHistory,
   samplePlan,
   screenList,
+  withMemberOnline,
   writeLocal,
 } from "./data";
 import type { Category, Plan, Session } from "./data";
@@ -458,6 +460,18 @@ function Experience({ route }: { route: string }) {
             refreshSession(sid).catch(() => {});
           }
           break;
+        case "MEMBER_ONLINE":
+        case "MEMBER_OFFLINE": {
+          const online = e.type === "MEMBER_ONLINE";
+          const userId = Number(e.data.userId);
+          setSession((prev) => {
+            const next = withMemberOnline(prev, userId, online);
+            if (next !== prev && !preview) writeLocal("session", next);
+            return next;
+          });
+          if (!mine) notify(`${name}님이 ${online ? "접속했어요" : "접속을 끊었어요"}.`);
+          break;
+        }
         case "RESULT_CREATED":
           if (!mine) notify(`${name}님이 실행안 '${String(e.data.title ?? "")}'을 만들었어요. 히스토리에서 볼 수 있어요.`);
           break;
@@ -481,7 +495,14 @@ function Experience({ route }: { route: string }) {
         sessionId: id,
         code: info.teamCode ?? "",
         team: info.members.length > 1,
-        members: info.members.map((m) => ({ name: m.name, role: m.role, joinedAt: m.joinedAt, me: m.userId === me })),
+        members: info.members.map((m) => ({
+          userId: m.userId,
+          name: m.name,
+          role: m.role,
+          joinedAt: m.joinedAt,
+          me: m.userId === me,
+          online: m.online,
+        })),
       };
       if (!preview) writeLocal("session", next);
       return next;
@@ -790,6 +811,7 @@ function Experience({ route }: { route: string }) {
   };
   const shownUser = preview === "21" ? "이팀원" : user;
   const memberCount = session.members?.length ?? (session.team ? 2 : 1);
+  const onlineCount = onlineMemberCount(session);
   /** AI 키 상태 버튼 (헤더·작업 화면 상단에서 함께 씀) */
   const aiKeyButton = (cls = "") => (
     <Button
@@ -1021,7 +1043,7 @@ function Experience({ route }: { route: string }) {
                   return `${shownUser || "김방장"}${preview === "21" ? "" : " (방장)"}`;
                 })()}
               </strong>
-              <span className="muted caption">참여자 {memberCount}명</span>
+              <span className="muted caption">참여자 {memberCount}명 · 온라인 {onlineCount}</span>
               <Icon name="down" />
             </button>
             <h2 className="side-title">어떤 아이디어를 만들까요?</h2>
@@ -1758,25 +1780,32 @@ function Experience({ route }: { route: string }) {
           <h2>
             참여자{" "}
             <span className="muted caption">
-              {memberCount}명
+              {memberCount}명 · 온라인 {onlineCount}
             </span>
           </h2>
           {session.members && !preview && (
             <>
-              {session.members.map((m) => (
+              {session.members.map((m) => {
+                const online = m.online ?? true;
+                return (
                 <div className="member-row" key={m.name + m.joinedAt}>
                   <span className="avatar">{m.name.slice(0, 1)}</span>
                   <div>
                     <strong>
+                      <span className={`presence-dot ${online ? "on" : "off"}`} aria-hidden="true" />
                       {m.name} {m.me && "(나)"}
                     </strong>
-                    <p>{dateLabel(m.joinedAt)} {m.role === "OWNER" ? "생성" : "입장"}</p>
+                    <p>
+                      {online ? "온라인" : "오프라인"} · {dateLabel(m.joinedAt)}{" "}
+                      {m.role === "OWNER" ? "생성" : "입장"}
+                    </p>
                   </div>
                   <span className={`role-tag ${m.role === "OWNER" ? "" : "guest"}`}>
                     {m.role === "OWNER" ? "방장" : "팀원"}
                   </span>
                 </div>
-              ))}
+                );
+              })}
               <div className="invite-row">
                 <div>
                   <p>{session.code ? "팀 코드로 팀원을 초대해요" : "로그인하면 팀 코드로 팀원을 초대할 수 있어요"}</p>
@@ -1798,8 +1827,11 @@ function Experience({ route }: { route: string }) {
           <div className="member-row">
             <span className="avatar">김</span>
             <div>
-              <strong>김방장 {preview !== "21" && "(나)"}</strong>
-              <p>{dateLabel(session.created).split(" ")[1]} 생성</p>
+              <strong>
+                <span className="presence-dot on" aria-hidden="true" />
+                김방장 {preview !== "21" && "(나)"}
+              </strong>
+              <p>온라인 · {dateLabel(session.created).split(" ")[1]} 생성</p>
             </div>
             <span className="role-tag">방장</span>
           </div>
@@ -1807,8 +1839,11 @@ function Experience({ route }: { route: string }) {
             <div className="member-row">
               <span className="avatar">이</span>
               <div>
-                <strong>이팀원 {preview === "21" && "(나)"}</strong>
-                <p>14:32 입장</p>
+                <strong>
+                  <span className="presence-dot on" aria-hidden="true" />
+                  이팀원 {preview === "21" && "(나)"}
+                </strong>
+                <p>온라인 · 14:32 입장</p>
               </div>
               <span className="role-tag guest">팀원</span>
             </div>

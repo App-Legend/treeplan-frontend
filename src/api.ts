@@ -250,7 +250,8 @@ export type WordGroup = { id: number; text: string; wordCount: number; expandCou
 export type WordTree = { categoryId: number; name: string; wordCount: number; maxExpandsPerRoot: number; groups: WordGroup[]; pinned: string[] };
 type PinsResponse = { categoryId: number; pinned: string[] };
 export type Expand = { parentId: number; rootId: number; words: WordDto[]; rootWordCount: number; expandCount: number; remaining: number; aiMode: string };
-export type Member = { userId: number; name: string; role: "OWNER" | "MEMBER"; joinedAt: string };
+/** online: 지금 실시간 채널에 붙어 있는지. 명단(참여 여부)과는 별개 */
+export type Member = { userId: number; name: string; role: "OWNER" | "MEMBER"; joinedAt: string; online?: boolean };
 export type SessionInfo = {
   sessionId: number;
   name: string;

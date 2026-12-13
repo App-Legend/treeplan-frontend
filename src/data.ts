@@ -39,8 +39,16 @@ export type Session = {
   categoryId?: number;
   drawId?: number;
   drawWords?: string[];
-  members?: { name: string; role: "OWNER" | "MEMBER"; joinedAt: string; me: boolean }[];
+  members?: { userId?: number; name: string; role: "OWNER" | "MEMBER"; joinedAt: string; me: boolean; online?: boolean }[];
 };
+/** MEMBER_ONLINE/OFFLINE 알림으로 참여자 한 명의 접속 상태만 바꾼다. 명단에 없는 사람이면 그대로 둔다. */
+export function withMemberOnline(session: Session, userId: number, online: boolean): Session {
+  if (!session.members?.some((m) => m.userId === userId)) return session;
+  return { ...session, members: session.members.map((m) => (m.userId === userId ? { ...m, online } : m)) };
+}
+/** 접속 중인 참여자 수. 데모처럼 online 값이 없으면 접속 중으로 본다 */
+export const onlineMemberCount = (session: Session) =>
+  session.members ? session.members.filter((m) => m.online ?? true).length : session.team ? 2 : 1;
 export const initialSession = (): Session => ({
   category: null,
   words: [],

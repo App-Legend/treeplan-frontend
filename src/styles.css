@@ -1220,6 +1220,21 @@ button:not(:disabled):hover {
   color: var(--muted);
   margin-top: 2px;
 }
+.member-row strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.presence-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: #9a9a9a;
+}
+.presence-dot.on {
+  background: #1f9d55;
+}
 .role-tag {
   margin-left: auto;
   padding: 2px 7px;

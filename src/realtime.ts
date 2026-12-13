@@ -3,7 +3,17 @@
 // 화면은 듣기만 한다(보내기는 서버가 막음). 연결이 끊기면 3초 뒤 다시 붙는다.
 
 export type SessionEvent = {
-  type: "MEMBER_JOINED" | "MEMBER_LEFT" | "TREE_EXPANDED" | "TREE_RESET" | "WORDS_PINNED" | "RESULT_CREATED" | "RESULT_UPDATED" | "SESSION_CLOSED";
+  type:
+    | "MEMBER_JOINED"
+    | "MEMBER_LEFT"
+    | "MEMBER_ONLINE"
+    | "MEMBER_OFFLINE"
+    | "TREE_EXPANDED"
+    | "TREE_RESET"
+    | "WORDS_PINNED"
+    | "RESULT_CREATED"
+    | "RESULT_UPDATED"
+    | "SESSION_CLOSED";
   sessionId: number;
   at: string;
   data: Record<string, unknown>;

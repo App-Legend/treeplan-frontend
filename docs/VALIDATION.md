@@ -22,3 +22,12 @@ Safari/Firefox 및 실제 휴대기기에서 별도로 검사하지 않았습니
 - CI와 같은 `VITE_BASE=/team2/ VITE_API_BASE=/team2/api npm run build` 통과, 자산 주소 `/team2/assets/…` 확인, 루트 `/assets/` 주소 0개.
 - 키 확인 API는 백엔드 PR(App-Legend/treeplan-backend#36)가 아직 머지되지 않아 실제 응답으로 확인하지 못했습니다. 응답 형식은 해당 PR의 `POST /api/ai/key-check`(`aiEnabled`/`source`/`mode`/`wordMode`)에 맞춰 구현했습니다.
 - 키 값은 `localStorage`에만 저장되고 요청 헤더(`X-Gemini-Key`)로만 전송됩니다. `console.*` 출력은 없습니다.
+
+## 프론트 main → 백엔드 dev 배포 자동 요청 (2026-12-13)
+
+- `.github/workflows/ci.yml` 에 `deploy-backend` job 추가: `needs: build`, `if: push && refs/heads/main` 이므로 PR에서는 실행되지 않고 빌드 실패 시에도 실행되지 않습니다.
+- 워크플로 YAML 파싱(`js-yaml`)과 단계의 셸 스크립트 구문(`bash -n`) 검사를 통과했습니다.
+- 토큰이 없을 때 `::warning::`만 남기고 exit 0 (배포 요청 없음), 토큰이 있을 때 `gh api -X POST .../dispatches` 호출 — `gh`를 가짜 실행 파일로 대체해 두 경우를 확인했습니다. 실제 요청은 `ref=dev`, `inputs[frontend_ref]=<커밋 SHA>`, `inputs[reason]=frontend main <앞 7자리>`로 백엔드 `dev-registry.yml`의 입력 규칙과 일치합니다.
+- 백엔드 `dev-registry.yml`(dev 브랜치)이 `workflow_dispatch` 입력을 받고 `Frontend commit`을 실행 요약에 표시하는 것을 확인했습니다. 백엔드 워크플로 상태는 `active`입니다.
+- `VITE_BASE=/team2/ VITE_API_BASE=/team2/api npm run build` 통과.
+- 실제 배포 반영은 이 저장소의 `main` 머지 뒤에만 일어나므로 이 시점에서는 확인하지 않았습니다. 토큰의 백엔드 저장소 Actions 쓰기 권한은 시크릿 등록 시점(12/12) 이후 변경 여부를 확인하지 않았습니다.

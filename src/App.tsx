@@ -789,6 +789,7 @@ function Experience({ route }: { route: string }) {
     setOverlay(null);
   };
   const shownUser = preview === "21" ? "이팀원" : user;
+  const memberCount = session.members?.length ?? (session.team ? 2 : 1);
   /** AI 키 상태 버튼 (헤더·작업 화면 상단에서 함께 씀) */
   const aiKeyButton = (cls = "") => (
     <Button
@@ -1020,6 +1021,7 @@ function Experience({ route }: { route: string }) {
                   return `${shownUser || "김방장"}${preview === "21" ? "" : " (방장)"}`;
                 })()}
               </strong>
+              <span className="muted caption">참여자 {memberCount}명</span>
               <Icon name="down" />
             </button>
             <h2 className="side-title">어떤 아이디어를 만들까요?</h2>
@@ -1100,7 +1102,7 @@ function Experience({ route }: { route: string }) {
                     ? session.members.map((m) => `${m.name}${m.role === "OWNER" ? " (방장)" : ""}`).join(" · ")
                     : `김방장 (방장)${session.team ? " · 이팀원" : ""}`}
                 </span>
-                <span className="mobile-only">{session.members ? session.members.length : session.team ? 2 : 1}</span>
+                <span className="mobile-only">{memberCount}</span>
                 <Icon name="down" />
               </button>
             </div>
@@ -1756,7 +1758,7 @@ function Experience({ route }: { route: string }) {
           <h2>
             참여자{" "}
             <span className="muted caption">
-              {session.members ? session.members.length : session.team ? 2 : 1}명
+              {memberCount}명
             </span>
           </h2>
           {session.members && !preview && (

@@ -38,3 +38,9 @@ Safari/Firefox 및 실제 휴대기기에서 별도로 검사하지 않았습니
 - `applyResultUpdate`(칸 반영+버전 병합)와 `saveEdit`의 "고친 칸만 전송" diff를 로컬에서 단위 검증 — 전체 케이스 통과.
 - 라이브 서버(`https://daelim.minq.live/team2/api`)에서 실제 검증: 게스트 세션 생성 → 트리 확장 → draw → idea → result → WebSocket 구독 후 PATCH. 서버가 보낸 `RESULT_UPDATED`가 `{resultId, byUserId, byName, items:{concept:{content,version}}}` 형식으로 정확히 도착하고, `GET /results/{id}` 응답에 `itemVersions`가 포함됨을 확인.
 - 두 계정(팀원) 간 실시간 전달 시나리오는 실행하지 않았습니다 — 배포 주소에서 수동 검증 필요. 특히 "편집 중인 칸 입력이 사라지지 않는지"를 두 브라우저로 확인할 것.
+
+## 작업 화면 참여자 수 표시 (2026-12-13)
+
+- 데스크톱 작업 화면의 프로필 옆에 `참여자 N명`을 표시합니다. 서버 세션의 `members.length`를 사용하고, 예시 화면에서는 기존처럼 팀 여부에 따라 1명 또는 2명을 보여줍니다.
+- 모바일 상단과 참여자 팝업도 같은 `memberCount` 값을 사용하도록 정리했습니다. 참여자 입장·퇴장 알림 뒤 기존 `refreshSession`이 세션 정보를 다시 불러오므로 인원 수도 함께 갱신됩니다.
+- `git diff --check` 통과. 타입 검사와 프로덕션 빌드는 자동 실행 권한이 거부되어 이번 변경에서는 확인하지 못했습니다. 데스크톱 표시와 두 계정 간 인원 수 갱신은 브라우저 수동 검증이 필요합니다.

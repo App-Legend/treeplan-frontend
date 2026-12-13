@@ -34,6 +34,33 @@ const go = (path: string) => {
 };
 const errorText = (e: unknown) =>
   e instanceof api.ApiError ? e.message : "요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.";
+/** AI 키 상태: unset 예시 모드 / ok 연결됨 / failed 확인 실패 / unknown 아직 확인 안 함 */
+type AiKeyState = { state: "unset" | "ok" | "failed" | "unknown"; mode?: string; source?: string };
+const aiKeyLabel = (a: AiKeyState) =>
+  a.state === "failed"
+    ? "AI 키 확인 실패"
+    : a.state === "unknown"
+      ? "AI 키 확인 필요"
+      : a.source === "SERVER_KEY"
+        ? "AI 사용 중(서버 키)"
+        : a.state === "ok"
+          ? "AI 키 연결됨"
+          : "예시 모드";
+/** "gemini:모델이름" → "모델이름" */
+const aiModel = (mode?: string) => (mode?.startsWith("gemini:") ? mode.slice(7) : mode || "");
+/** 상태 점 색: 연결됨(보라) / 확인 실패(빨강) / 그 외(회색) */
+const aiKeyDot = (a: AiKeyState) =>
+  a.state === "ok" ? "configured" : a.state === "failed" ? "failed" : "";
+const initialAiKey = (): AiKeyState => {
+  const saved = api.readAiCheck();
+  if (api.hasGeminiKey()) {
+    // 저장돼 있지만 확인 기록이 없으면 아직 쓸 수 있는지 알 수 없다
+    if (!saved) return { state: "unknown" };
+    return { state: saved.state, mode: saved.mode, source: saved.source };
+  }
+  // 키가 없으면 서버 키 사용 여부만 알고 있을 수 있다
+  return saved?.source === "SERVER_KEY" ? { state: "ok", source: "SERVER_KEY" } : { state: "unset" };
+};
 /** 서버 결과물 → 화면의 Plan 형식 */
 function toPlan(r: api.Result): Plan {
   return {
@@ -61,6 +88,8 @@ type IdeaView = {
   failure?: string | null;
   words: string[];
   aiMode?: string;
+  /** 저장된 AI 키가 거절돼 실패한 경우 */
+  invalidKey?: boolean;
 };
 const dateLabel = (s: string, short = false) => {
   const d = new Date(s);
@@ -135,6 +164,8 @@ function Experience({ route }: { route: string }) {
             : "",
   );
   const [draft, setDraft] = useState<Plan>(samplePlan);
+  /** 토스트에 붙일 추가 동작 (예: AI 키 설정 화면 열기) */
+  const [toastAction, setToastAction] = useState<{ label: string; run: () => void } | null>(null);
   const [mode, setMode] = useState<"view" | "edit" | "refine">(
     preview === "14" ? "edit" : preview === "15" ? "refine" : "view",
   );
@@ -158,6 +189,35 @@ function Experience({ route }: { route: string }) {
   /** 트리 초기화할 때 고정한 단어를 남길지 */
   const [keepFixed, setKeepFixed] = useState(true);
   const [hasGeminiKey, setHasGeminiKey] = useState(api.hasGeminiKey);
+  /** AI 키 상태: unset 예시 모드 / ok 연결됨 / failed 확인 실패 */
+  const [aiKey, setAiKey] = useState<AiKeyState>(initialAiKey);
+  // AI 요청에서 저장된 키가 거절되면 모든 화면에서 상태를 '확인 실패'로 바꾼다
+  useEffect(
+    () =>
+      api.onInvalidAiKey(() => {
+        api.writeAiCheck({ state: "failed" });
+        setAiKey((a) => ({ ...a, state: "failed" }));
+      }),
+    [],
+  );
+  /** AI가 실제로 성공하면 응답의 aiMode("gemini:…" / "mock")로 키 상태를 맞춘다 */
+  const noteAiMode = (aiMode: string) => {
+    if (!aiMode) return;
+    if (aiMode === "mock") {
+      // 저장한 키가 있는데 예시 결과가 오면 키가 안 쓰인 것
+      if (hasGeminiKey) {
+        setAiKey((a) => ({ ...a, state: "failed" }));
+        api.writeAiCheck({ state: "failed" });
+      } else {
+        setAiKey({ state: "unset" });
+        api.writeAiCheck(null);
+      }
+      return;
+    }
+    const source = hasGeminiKey ? "REQUEST_KEY" : "SERVER_KEY";
+    setAiKey({ state: "ok", mode: aiMode, source });
+    api.writeAiCheck({ state: "ok", mode: aiMode, source });
+  };
   const page = preview
     ? ["01", "02", "03", "04", "05", "20"].includes(preview)
       ? "home"
@@ -193,10 +253,24 @@ function Experience({ route }: { route: string }) {
     : serverResult && serverResult.id === resultId
       ? serverResult
       : undefined;
-  const notify = (message: string) => {
+  const notify = (message: string, action?: { label: string; run: () => void }) => {
     setToast(message);
+    setToastAction(action ?? null);
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(""), 4500);
+    toastTimer.current = setTimeout(() => {
+      setToast("");
+      setToastAction(null);
+    }, 4500);
+  };
+  /** AI 요청이 키 거절(400 INVALID_AI_KEY)로 실패했을 때: 상태를 '확인 실패'로 바꾸고 설정 창으로 안내 */
+  const aiError = (e: unknown, fallback: string) => {
+    if (!api.isInvalidAiKey(e)) return notify(errorText(e));
+    api.writeAiCheck({ state: "failed" });
+    setAiKey((a) => ({ ...a, state: "failed" }));
+    notify(errorText(e) || fallback, {
+      label: "AI 키 설정",
+      run: () => setOverlay("aiKey"),
+    });
   };
   const updateSession = (s: Session) => {
     setSession(s);
@@ -457,6 +531,7 @@ function Experience({ route }: { route: string }) {
       const drawId = same ? session.drawId! : (await api.draw(session.sessionId, session.categoryId, words)).drawId;
       if (!same) updateSession({ ...session, drawId, drawWords: words });
       const r = await api.generateIdea(drawId);
+      noteAiMode(r.aiMode);
       setIdea({
         ideaId: r.ideaId,
         title: r.title ?? "",
@@ -468,7 +543,12 @@ function Experience({ route }: { route: string }) {
       });
       if (r.status === "SUCCESS") updateSession({ ...session, drawId: undefined, drawWords: undefined });
     } catch (e) {
-      setIdea({ title: "", summary: "", status: "FAILED", failure: errorText(e), words });
+      const invalidKey = api.isInvalidAiKey(e);
+      if (invalidKey) {
+        api.writeAiCheck({ state: "failed" });
+        setAiKey((a) => ({ ...a, state: "failed" }));
+      }
+      setIdea({ title: "", summary: "", status: "FAILED", failure: errorText(e), words, invalidKey });
     }
     setOverlay("idea");
   }
@@ -483,6 +563,7 @@ function Experience({ route }: { route: string }) {
     setWorking(true);
     try {
       const r = await api.createResult(idea.ideaId);
+      noteAiMode(r.aiMode);
       if (r.status !== "SUCCESS") {
         // 실패하면 빈 결과 화면으로 넘어가지 않고 아이디어 창에서 다시 시도하게 한다
         notify(r.failureReason || "실행안을 만들지 못했어요. 다시 시도해 주세요.");
@@ -496,7 +577,7 @@ function Experience({ route }: { route: string }) {
         setTimeout(() => setOverlay("save"), 0);
       } else notify("실행안을 만들어 히스토리에 저장했어요.");
     } catch (e) {
-      notify(errorText(e));
+      aiError(e, "AI가 실행안을 만들지 못했어요.");
     } finally {
       setWorking(false);
     }
@@ -570,12 +651,13 @@ function Experience({ route }: { route: string }) {
       api
         .regenerate(result.resultId, request.trim())
         .then((r) => {
+          noteAiMode(r.aiMode);
           setServerResult(toPlan(r));
           setMode("view");
           setRequest("");
           notify(r.notice || "AI가 실행안을 보완했어요.");
         })
-        .catch((e) => notify(errorText(e)))
+        .catch((e) => aiError(e, "AI가 실행안을 보완하지 못했어요."))
         .finally(() => setRefining(false));
       return;
     }
@@ -632,6 +714,19 @@ function Experience({ route }: { route: string }) {
     setOverlay(null);
   };
   const shownUser = preview === "21" ? "이팀원" : user;
+  /** AI 키 상태 버튼 (헤더·작업 화면 상단에서 함께 씀) */
+  const aiKeyButton = (cls = "") => (
+    <Button
+      variant="ghost"
+      className={`ai-key-button ${cls}`}
+      onClick={() => setOverlay("aiKey")}
+      aria-label={`Gemini API 키 설정, 현재 ${aiKeyLabel(aiKey)}`}
+    >
+      <span className={`ai-key-status ${aiKeyDot(aiKey)}`} aria-hidden="true" />
+      <span className="desktop-only">{aiKeyLabel(aiKey)}</span>
+      <span className="mobile-only">AI 키</span>
+    </Button>
+  );
   const categoryHints: Record<string, string> = {
     "음식 개발": "신메뉴, 레시피 아이디어",
     "프로그램 개발": "서비스, 앱 기획 아이디어",
@@ -661,6 +756,7 @@ function Experience({ route }: { route: string }) {
               <span className="mono">{session.code || "로그인 필요"}</span>
               <Icon name="copy" />
             </button>
+            {aiKeyButton("desktop-only")}
           </div>
         )}
         <nav className="header-actions" aria-label="주 메뉴">
@@ -682,18 +778,7 @@ function Experience({ route }: { route: string }) {
               </Button>
             </>
           )}
-          {!preview && (
-            <Button
-              variant="ghost"
-              className="ai-key-button"
-              onClick={() => setOverlay("aiKey")}
-              aria-label={`Gemini API 키 설정, 현재 ${hasGeminiKey ? "AI 키 설정됨" : "예시 모드"}`}
-            >
-              <span className={`ai-key-status ${hasGeminiKey ? "configured" : ""}`} aria-hidden="true" />
-              <span className="desktop-only">{hasGeminiKey ? "AI 키 설정됨" : "예시 모드"}</span>
-              <span className="mobile-only">AI 키</span>
-            </Button>
-          )}
+          {!preview && aiKeyButton()}
           <Button
             variant={user ? "secondary" : "ghost"}
             className={`history-button ${page === "home" ? "home-history" : ""}`}
@@ -973,7 +1058,14 @@ function Experience({ route }: { route: string }) {
               notify={notify}
             />
           ) : (
-            <TreeCanvas session={session} update={updateSession} notify={notify} liveKey={liveKey} />
+            <TreeCanvas
+              session={session}
+              update={updateSession}
+              notify={notify}
+              liveKey={liveKey}
+              openAiKey={() => setOverlay("aiKey")}
+              onAiMode={noteAiMode}
+            />
           )}
           <section className="combo-dock" aria-label="이번 조합">
             <div className="sheet-handle" />
@@ -1419,6 +1511,9 @@ function Experience({ route }: { route: string }) {
                 <h1>아이디어를 만들지 못했어요</h1>
                 <p className="idea-description">{idea.failure || "잠시 후 다시 시도해 주세요."}</p>
                 <div className="idea-actions">
+                  {idea.invalidKey && (
+                    <Button onClick={() => setOverlay("aiKey")}>AI 키 설정</Button>
+                  )}
                   <Button onClick={closeOverlay}>단어 다시 고르기</Button>
                   <Button variant="primary" onClick={generate}>
                     같은 조합으로 다시 시도
@@ -1727,9 +1822,11 @@ function Experience({ route }: { route: string }) {
       )}
       {overlay === "aiKey" && (
         <AiKeyModal
+          state={aiKey}
           hasKey={hasGeminiKey}
           onClose={closeOverlay}
           onChange={setHasGeminiKey}
+          onState={setAiKey}
           notify={notify}
         />
       )}
@@ -1751,7 +1848,18 @@ function Experience({ route }: { route: string }) {
       {toast && (
         <div className="toast" role="status">
           {toast}
-          <button aria-label="알림 닫기" onClick={() => setToast("")}>
+          {toastAction && (
+            <button className="toast-action" onClick={toastAction.run}>
+              {toastAction.label}
+            </button>
+          )}
+          <button
+            aria-label="알림 닫기"
+            onClick={() => {
+              setToast("");
+              setToastAction(null);
+            }}
+          >
             ×
           </button>
         </div>
@@ -1760,45 +1868,138 @@ function Experience({ route }: { route: string }) {
   );
 }
 function AiKeyModal({
+  state,
   hasKey,
   onClose,
   onChange,
+  onState,
   notify,
 }: {
+  state: AiKeyState;
   hasKey: boolean;
   onClose: () => void;
   onChange: (saved: boolean) => void;
-  notify: (message: string) => void;
+  onState: (s: AiKeyState) => void;
+  notify: (message: string, action?: { label: string; run: () => void }) => void;
 }) {
   const [key, setKey] = useState("");
   const [error, setError] = useState("");
-  function save(e: FormEvent) {
+  const [checking, setChecking] = useState(false);
+  /** 확인하지 못해서 저장 여부를 고르는 단계 */
+  const [unverified, setUnverified] = useState<string | null>(null);
+  const model = aiModel(state.mode);
+
+  /**
+   * 키 확인 요청: 저장 전에는 입력값을, 저장 후에는 저장된 키를 헤더로 보낸다.
+   * 반환값: 응답 / "rejected"(키 거절) / "unreachable"(확인하지 못함).
+   * 저장된 키를 확인할 때만 전역 상태를 바꾼다 (아직 저장 안 된 새 키가 거절돼도 기존 키 상태는 유지).
+   */
+  async function check(
+    target: string | null,
+    saved = false,
+  ): Promise<api.AiCheck | "rejected" | "unreachable" | null> {
+    setChecking(true);
+    setError("");
+    try {
+      return await api.checkAiKey(target);
+    } catch (e) {
+      if (api.isInvalidAiKey(e)) {
+        if (saved) {
+          onState({ state: "failed" });
+          api.writeAiCheck({ state: "failed" });
+        }
+        setError("키를 사용할 수 없어요. Gemini API 키를 다시 확인해 주세요.");
+        return "rejected";
+      }
+      if (e instanceof api.ApiError && e.code === "TOO_MANY_KEY_CHECKS") {
+        setError("확인 요청이 너무 많아요. 잠시 뒤 다시 시도해 주세요.");
+      } else if (e instanceof api.ApiError && e.code === "HTTP_404") {
+        setError("백엔드에 키 확인 기능이 아직 없어요. 백엔드를 최신 버전으로 업데이트한 뒤 다시 시도해 주세요.");
+      } else {
+        setError("지금은 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+      }
+      return "unreachable";
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  function persist(value: string, message: string) {
+    try {
+      api.saveGeminiKey(value);
+      setKey("");
+      setUnverified(null);
+      onChange(true);
+      onClose();
+      notify(message);
+      return true;
+    } catch {
+      setError("브라우저에 키를 저장하지 못했어요. 저장 공간과 브라우저 설정을 확인해 주세요.");
+      return false;
+    }
+  }
+
+  async function save(e: FormEvent) {
     e.preventDefault();
     const value = key.trim();
     if (!/^[A-Za-z0-9_.-]{20,256}$/.test(value)) {
       setError("키 형식을 확인해 주세요. 영문·숫자·_-. 조합으로 20자 이상 입력해야 해요.");
       return;
     }
-    try {
-      api.saveGeminiKey(value);
-      setKey("");
-      onChange(true);
-      onClose();
-      notify("AI 키를 저장했어요. 다음 AI 요청부터 사용해요.");
-    } catch {
-      setError("브라우저에 키를 저장하지 못했어요. 저장 공간과 브라우저 설정을 확인해 주세요.");
+    // 저장 전에 연결을 확인한다
+    const r = await check(value);
+    // 키가 거절되면 저장하지 않고 입력값은 그대로 둔다 (고쳐서 다시 시도할 수 있게)
+    if (r === "rejected" || r === null) return;
+    // 확인하지 못했으면 키가 틀렸다고 단정하지 않고 저장 여부를 사용자가 고르게 한다
+    if (r === "unreachable") {
+      setUnverified(value);
+      return;
+    }
+    if (!r.aiEnabled) {
+      setError("키를 사용할 수 없어요. Gemini API 키를 다시 확인해 주세요.");
+      return;
+    }
+    api.writeAiCheck({ state: "ok", mode: r.mode, source: r.source });
+    onState({ state: "ok", mode: r.mode, source: r.source });
+    persist(
+      value,
+      `AI 키 연결됨${aiModel(r.mode) ? ` (${aiModel(r.mode)})` : ""}. 다음 AI 요청부터 사용해요.`,
+    );
+  }
+
+  /** 이미 저장된 키를 다시 확인 */
+  async function recheck() {
+    const r = await check(api.savedGeminiKey(), true);
+    if (r === "rejected" || r === null) return;
+    if (r === "unreachable") {
+      // 확인하지 못했어도 '확인 실패'로 확정하지 않고 '확인 필요'로만 표시한다
+      if (state.state !== "failed") onState({ state: "unknown" });
+      return;
+    }
+    if (r.aiEnabled) {
+      onState({ state: "ok", mode: r.mode, source: r.source });
+      api.writeAiCheck({ state: "ok", mode: r.mode, source: r.source });
+      notify(`AI 키 연결됨${aiModel(r.mode) ? ` (${aiModel(r.mode)})` : ""}.`);
+    } else {
+      onState({ state: "unset" });
+      api.writeAiCheck(null);
+      notify("예시 모드로 계속돼요. 서버에 AI 키가 설정되어 있지 않아요.");
     }
   }
+
   function remove() {
     try {
       api.deleteGeminiKey();
+      api.writeAiCheck(null);
       onChange(false);
+      onState({ state: "unset" });
       onClose();
       notify("브라우저에 저장된 AI 키를 삭제했어요.");
     } catch {
       setError("키를 삭제하지 못했어요. 브라우저 설정을 확인해 주세요.");
     }
   }
+
   return (
     <Modal label="Gemini API 키 설정" onClose={onClose} className="auth-modal ai-key-modal">
       <Close onClick={onClose} />
@@ -1806,8 +2007,9 @@ function AiKeyModal({
       <p className="auth-description">
         입력한 본인의 Gemini API 키로만 AI를 호출해요. 키는 이 브라우저에만 저장되며 서버에 보관되지 않아요.
       </p>
-      <p className="success-note" role="status">
-        현재 상태: {hasKey ? "AI 키 설정됨" : "예시 모드"}
+      <p className={`success-note ${state.state === "failed" ? "failed-note" : ""}`} role="status">
+        현재 상태: {aiKeyLabel(state)}
+        {state.state === "ok" && model && ` · ${model}`}
       </p>
       <form onSubmit={save} noValidate>
         <label>
@@ -1828,13 +2030,39 @@ function AiKeyModal({
           />
         </label>
         {error && <p className="field-error" id="ai-key-error" role="alert">{error}</p>}
-        <Button variant="primary" className="large full" type="submit" disabled={!key.trim()}>
-          키 저장
-        </Button>
-        {hasKey && (
-          <Button className="large full" type="button" onClick={remove}>
-            키 삭제
+        {unverified ? (
+          <>
+            <p className="ai-key-choice">확인하지 못했어요. 그래도 이 키를 저장할까요?</p>
+            <Button
+              variant="primary"
+              className="large full"
+              type="button"
+              onClick={() => {
+                onState({ state: "unknown" });
+                api.writeAiCheck(null);
+                persist(unverified, "키를 저장했어요. 다음 AI 요청 때 키를 다시 확인해요.");
+              }}
+            >
+              그래도 저장
+            </Button>
+            <Button className="large full" type="button" onClick={() => setUnverified(null)}>
+              다시 확인
+            </Button>
+          </>
+        ) : (
+          <Button variant="primary" className="large full" type="submit" disabled={!key.trim() || checking}>
+            {checking ? "확인하는 중…" : "키 저장"}
           </Button>
+        )}
+        {hasKey && (
+          <>
+            <Button className="large full" type="button" onClick={recheck} disabled={checking}>
+              {checking ? "확인하는 중…" : "연결 확인"}
+            </Button>
+            <Button className="large full" type="button" onClick={remove}>
+              키 삭제
+            </Button>
+          </>
         )}
       </form>
       <p className="auth-demo">

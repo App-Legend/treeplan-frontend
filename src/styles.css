@@ -266,6 +266,14 @@ button:not(:disabled):hover {
 .ai-key-status.configured {
   background: var(--accent);
 }
+.ai-key-status.failed {
+  background: #a13434;
+}
+.header-session .button.ai-key-button {
+  padding: 0 10px;
+  font-size: 12px;
+  min-height: 32px;
+}
 .user-name {
   margin-right: 0;
 }
@@ -941,6 +949,10 @@ button:not(:disabled):hover {
   width: 100%;
   text-align: center;
 }
+.ai-key-modal .success-note.failed-note {
+  background: #fbeeee;
+  color: #a13434;
+}
 .ai-key-modal form {
   gap: 12px;
 }
@@ -949,6 +961,11 @@ button:not(:disabled):hover {
 }
 .ai-key-modal form .button.primary {
   border-color: transparent;
+}
+.ai-key-choice {
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
 }
 .idea-modal {
   background: #0007;
@@ -1292,6 +1309,12 @@ button:not(:disabled):hover {
   color: #fff;
   font-size: 20px;
   padding: 0;
+}
+.toast .toast-action {
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: underline;
+  white-space: nowrap;
 }
 .page-home .toast,
 .page-result .toast {

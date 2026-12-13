@@ -130,13 +130,15 @@ export default function TreeCanvas({
     });
   const [busy, setBusy] = useState<Set<number>>(new Set());
   const [space, setSpace] = useState(false);
+  /** AI 키가 없어서 단어를 못 뻗었을 때 (트리에 안내를 띄우기 위한 상태) */
+  const [expandError, setExpandError] = useState<unknown>(null);
   const area = useRef<HTMLDivElement>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef({ x: 0, y: 0, px: 0, py: 0, distance: 0, zoom: 1 });
   const { sessionId, categoryId } = session;
-  /** 저장된 AI 키가 거절됐으면 설정 창으로 가는 안내를 붙인다 */
+  /** AI 키가 거절됐거나 아예 없으면 설정 창으로 가는 안내를 붙인다 */
   const aiKeyAction = (e: unknown) =>
-    api.isInvalidAiKey(e) && openAiKey
+    (api.isInvalidAiKey(e) || api.isAiKeyRequired(e)) && openAiKey
       ? { label: "AI 키 설정", run: openAiKey }
       : undefined;
 
@@ -157,6 +159,7 @@ export default function TreeCanvas({
     setCollapsed(new Set());
     setPan({ x: 0, y: 0 });
     setLoadError("");
+    setExpandError(null);
     if (!sessionId || !session.category) return;
     let alive = true;
     setLoading(true);
@@ -178,10 +181,14 @@ export default function TreeCanvas({
         if (empty.length > 0) {
           setBusy(new Set(empty.map((g) => g.id)));
           const results = await Promise.allSettled(empty.map((g) => api.expand(g.id, sessionId, WORDS_PER_EXPAND)));
+          if (results.some((r) => r.status === "fulfilled")) setExpandError(null);
           const ok = results.find((r) => r.status === "fulfilled") as PromiseFulfilledResult<api.Expand> | undefined;
           if (ok) onAiMode?.(ok.value.aiMode);
           const failed = results.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
-          if (failed) notify(messageOf(failed.reason), aiKeyAction(failed.reason));
+          if (failed) {
+            setExpandError(failed.reason);
+            notify(messageOf(failed.reason), aiKeyAction(failed.reason));
+          }
           t = await api.wordTree(categoryId, sessionId);
           if (alive) setTree(t);
         }
@@ -300,6 +307,7 @@ export default function TreeCanvas({
     setBusy((b) => new Set(b).add(nodeId));
     try {
       const r = await api.expand(nodeId, sessionId, WORDS_PER_EXPAND);
+      setExpandError(null);
       onAiMode?.(r.aiMode);
       setCollapsed((c) => {
         if (!c.has(nodeId)) return c;
@@ -309,6 +317,7 @@ export default function TreeCanvas({
       });
       setTree(await api.wordTree(categoryId, sessionId));
     } catch (e) {
+      setExpandError(e);
       notify(messageOf(e, `'${label}'에서 가지를 뻗지 못했어요.`), aiKeyAction(e));
     } finally {
       setBusy((b) => {
@@ -565,6 +574,14 @@ export default function TreeCanvas({
       {loading && layout && busy.size > 0 && (
         <div className="branch-loading">
           <span>AI가 단어를 만드는 중</span>
+        </div>
+      )}
+      {api.isAiKeyRequired(expandError) && openAiKey && (
+        <div className="ai-key-hint">
+          <span>AI 키를 연결하면 단어가 뻗어요</span>
+          <button className="fix-toggle" onClick={openAiKey}>
+            AI 키 설정
+          </button>
         </div>
       )}
       <p className="canvas-hint desktop-only">Space + 드래그 또는 손바닥 도구로 이동 · Ctrl + 휠로 확대/축소</p>

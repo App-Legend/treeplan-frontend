@@ -2570,6 +2570,22 @@ button:not(:disabled):hover {
   font-size: 12px;
   color: var(--secondary);
 }
+.ai-key-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 44px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  background: #fff;
+  padding: 7px 8px 7px 16px;
+  font-size: 13px;
+  color: var(--secondary);
+  white-space: nowrap;
+}
 @media (max-width: 767px) {
   .result-title-break {
     display: block;

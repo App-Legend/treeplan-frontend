@@ -199,6 +199,9 @@ export const deleteGeminiKey = () => localStorage.removeItem(GEMINI_KEY);
 /** AI 키가 Gemini에 의해 거절됐는지 (저장된 키가 잘못된 경우) */
 export const isInvalidAiKey = (e: unknown) => e instanceof ApiError && e.code === "INVALID_AI_KEY";
 
+/** 키가 아예 없어서 AI 기능이 막힌 경우. 키가 틀린 게 아니라 없는 것이라 키 상태는 그대로 둔다 */
+export const isAiKeyRequired = (e: unknown) => e instanceof ApiError && e.code === "AI_KEY_REQUIRED";
+
 /** 마지막으로 확인한 AI 키 상태(키 값은 저장하지 않습니다) */
 export type AiCheckRecord = { state: "ok" | "failed"; mode?: string; source?: string };
 export function readAiCheck(): AiCheckRecord | null {

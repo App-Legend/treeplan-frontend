@@ -53,3 +53,13 @@ Safari/Firefox 및 실제 휴대기기에서 별도로 검사하지 않았습니
 - `withMemberOnline`/`onlineMemberCount` 단위 점검 — 대상 한 명만 바뀌고, 명단에 없는 사람이면 같은 객체를 반환하며, 온라인 수 계산이 맞는 경우 전체 통과.
 - `VITE_BASE=/team2/ VITE_API_BASE=/team2/api npm run build`(타입 검사 + 빌드) 통과.
 - 두 계정으로 탭을 닫고 몇 초 뒤 오프라인으로 바뀌는지, 화면에 점과 글자가 함께 보이는지는 브라우저 수동 검증이 필요합니다. 자동 검증에서 두 계정의 실시간 시나리오는 실행하지 못했습니다.
+
+## AI 키 없을 때 단어 안내 (AI_KEY_REQUIRED) (2026-12-14)
+
+- 백엔드 `dev` 브랜치를 확인했습니다. `AI_KEY_REQUIRED`는 400 코드이고, 단어 확장(`WordTreeService.expand`)에서만 발생합니다. 아이디어·실행안 생성은 기존대로 `INVALID_AI_KEY`만 냅니다. 배포 기본값은 `app.ai.mock-words=false`라 키가 없으면 단어 확장이 이 오류로 막힙니다.
+- `AI_KEY_REQUIRED`는 알림에 "AI 키 설정" 버튼을 붙이지만 **키 상태를 '확인 실패'로 바꾸지 않습니다**(키가 틀린 게 아니라 없는 것이라 예시 모드 유지). `INVALID_AI_KEY`의 기존 동작('확인 실패'로 변경 + 버튼)은 그대로입니다.
+- 알림 중복: 자동 뻗기(`TreeCanvas`)는 이미 `Promise.allSettled` 결과에서 **첫 실패 1건만** 알림으로 보여 줍니다. 뿌리 3개가 같이 실패해도 알림은 한 번만 뜹니다.
+- 트리 하단에 "AI 키를 연결하면 단어가 뻗어요" 안내와 "AI 키 설정" 버튼을 상시로 표시합니다. 키를 넣고 단어가 정상적으로 뻗으면 안내는 사라집니다.
+- `npx tsc -b`(타입 검사) 통과, `VITE_BASE=/team2/ VITE_API_BASE=/team2/api npx vite build` 통과(자산 주소 `/team2/…` 확인), `git diff --check` 통과.
+- 오류 분기 판정(`AI_KEY_REQUIRED` / `INVALID_AI_KEY` / 그 외)을 프론트와 같은 코드로 단위 점검 — 버튼 표시 여부와 키 상태 변경 여부 11개 항목 전체 통과.
+- 실행하지 못한 것: 키가 없는 상태로 배포 주소를 열어 실제 안내와 버튼이 보이는지 브라우저 수동 확인이 필요합니다. 백엔드 `dev` 배포는 PR #43 머지 후 CI가 Maven 429로 실패해 재시도가 필요했을 수 있습니다.

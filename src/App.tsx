@@ -109,7 +109,7 @@ type IdeaView = {
   failure?: string | null;
   words: string[];
   aiMode?: string;
-  /** 저장된 AI 키가 거절돼 실패한 경우 */
+  /** AI 키 문제(거절 또는 없음)로 실패한 경우 */
   invalidKey?: boolean;
 };
 const dateLabel = (s: string, short = false) => {
@@ -291,8 +291,14 @@ function Experience({ route }: { route: string }) {
       setToastAction(null);
     }, 4500);
   };
-  /** AI 요청이 키 거절(400 INVALID_AI_KEY)로 실패했을 때: 상태를 '확인 실패'로 바꾸고 설정 창으로 안내 */
+  /** AI 요청이 키 문제(400 INVALID_AI_KEY / AI_KEY_REQUIRED)로 실패했을 때 설정 창으로 안내 */
   const aiError = (e: unknown, fallback: string) => {
+    // 키가 없는 것은 틀린 게 아니므로 상태를 '확인 실패'로 바꾸지 않는다
+    if (api.isAiKeyRequired(e))
+      return notify(errorText(e) || fallback, {
+        label: "AI 키 설정",
+        run: () => setOverlay("aiKey"),
+      });
     if (!api.isInvalidAiKey(e)) return notify(errorText(e));
     api.writeAiCheck({ state: "failed" });
     setAiKey((a) => ({ ...a, state: "failed" }));
@@ -622,11 +628,12 @@ function Experience({ route }: { route: string }) {
       if (r.status === "SUCCESS") updateSession({ ...session, drawId: undefined, drawWords: undefined });
     } catch (e) {
       const invalidKey = api.isInvalidAiKey(e);
+      const keyRequired = api.isAiKeyRequired(e);
       if (invalidKey) {
         api.writeAiCheck({ state: "failed" });
         setAiKey((a) => ({ ...a, state: "failed" }));
       }
-      setIdea({ title: "", summary: "", status: "FAILED", failure: errorText(e), words, invalidKey });
+      setIdea({ title: "", summary: "", status: "FAILED", failure: errorText(e), words, invalidKey: invalidKey || keyRequired });
     }
     setOverlay("idea");
   }

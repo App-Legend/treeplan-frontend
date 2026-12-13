@@ -15,12 +15,16 @@ export type Plan = {
   refined?: string;
   /* 서버 결과물과 연결된 경우 */
   resultId?: number;
+  /* 서버 실행물이 속한 세션 */
+  resultSessionId?: number;
   keys?: string[];
   saved?: boolean;
   loginPrompt?: string | null;
   canDelete?: boolean;
   author?: string;
   aiMode?: string;
+  /* 항목별 수정 횟수(기준 버전). 충돌 감지와 실시간 반영에 쓴다 */
+  versions?: Record<string, number>;
 };
 export type Session = {
   category: Category | null;

@@ -343,8 +343,10 @@ export const draw = (sessionId: number, categoryId: number, fixedWords: string[]
   call<Draw>("POST", `/sessions/${sessionId}/draws`, { categoryIds: [categoryId], fixedWords });
 export const generateIdea = (drawId: number) => call<Idea>("POST", `/draws/${drawId}/idea`, undefined, true);
 export const createResult = (ideaId: number) => call<Result>("POST", `/ideas/${ideaId}/result`, undefined, true);
-export const getResult = (id: number) => call<Result>("GET", `/results/${id}`);
-export const updateResult = (id: number, items: Record<string, string>) => call<Result>("PATCH", `/results/${id}`, { items });
+// 결과를 읽고 고칠 때도 저장된 키를 헤더로 보내야 서버가 'mock'이 아닌 실제 사용 방식으로 aiMode를 계산한다
+export const getResult = (id: number) => call<Result>("GET", `/results/${id}`, undefined, true);
+export const updateResult = (id: number, items: Record<string, string>) =>
+  call<Result>("PATCH", `/results/${id}`, { items }, true);
 export const regenerate = (id: number, feedback: string) =>
   call<Result>("POST", `/results/${id}/regenerate`, { feedback }, true);
 export const deleteResult = (id: number) => call<{ success: boolean }>("DELETE", `/results/${id}`);

@@ -967,6 +967,12 @@ button:not(:disabled):hover {
   line-height: 1.5;
   text-align: center;
 }
+.ai-key-required {
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--secondary);
+}
 .idea-modal {
   background: #0007;
 }

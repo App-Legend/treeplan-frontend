@@ -36,7 +36,7 @@ const go = (path: string) => {
 };
 const errorText = (e: unknown) =>
   e instanceof api.ApiError ? e.message : "요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.";
-/** AI 키 상태: unset 예시 모드 / ok 연결됨 / failed 확인 실패 / unknown 아직 확인 안 함 */
+/** AI 키 상태: unset 키 없음 / ok 연결됨 / failed 확인 실패 / unknown 아직 확인 안 함 */
 type AiKeyState = { state: "unset" | "ok" | "failed" | "unknown"; mode?: string; source?: string };
 const aiKeyLabel = (a: AiKeyState) =>
   a.state === "failed"
@@ -47,7 +47,7 @@ const aiKeyLabel = (a: AiKeyState) =>
         ? "AI 사용 중(서버 키)"
         : a.state === "ok"
           ? "AI 키 연결됨"
-          : "예시 모드";
+          : "AI 키 필요";
 /** "gemini:모델이름" → "모델이름" */
 const aiModel = (mode?: string) => (mode?.startsWith("gemini:") ? mode.slice(7) : mode || "");
 /** 상태 점 색: 연결됨(보라) / 확인 실패(빨강) / 그 외(회색) */
@@ -60,8 +60,8 @@ const initialAiKey = (): AiKeyState => {
     if (!saved) return { state: "unknown" };
     return { state: saved.state, mode: saved.mode, source: saved.source };
   }
-  // 키가 없으면 서버 키 사용 여부만 알고 있을 수 있다
-  return saved?.source === "SERVER_KEY" ? { state: "ok", source: "SERVER_KEY" } : { state: "unset" };
+  // 키가 없으면 서버 키 설정 여부와 무관하게 '키 필요'로 본다 (사용자 키가 있어야 쓸 수 있다)
+  return { state: "unset" };
 };
 /** 서버 결과물 → 화면의 Plan 형식 */
 function toPlan(r: api.Result): Plan {
@@ -215,8 +215,10 @@ function Experience({ route }: { route: string }) {
   /** 트리 초기화할 때 고정한 단어를 남길지 */
   const [keepFixed, setKeepFixed] = useState(true);
   const [hasGeminiKey, setHasGeminiKey] = useState(api.hasGeminiKey);
-  /** AI 키 상태: unset 예시 모드 / ok 연결됨 / failed 확인 실패 */
+  /** AI 키 상태: unset 키 없음 / ok 연결됨 / failed 확인 실패 */
   const [aiKey, setAiKey] = useState<AiKeyState>(initialAiKey);
+  /** 사용자 키가 없으면 서비스를 쓸 수 없다. 키 입력 창을 강제로 띄운다(회원·게스트 모두) */
+  const needKey = !preview && !hasGeminiKey;
   // AI 요청에서 저장된 키가 거절되면 모든 화면에서 상태를 '확인 실패'로 바꾼다
   useEffect(
     () =>
@@ -230,7 +232,7 @@ function Experience({ route }: { route: string }) {
   const noteAiMode = (aiMode: string) => {
     if (!aiMode) return;
     if (aiMode === "mock") {
-      // 저장한 키가 있는데 예시 결과가 오면 키가 안 쓰인 것
+      // 키를 연결했어도 예시 결과가 오면 키가 안 쓰인 것
       if (hasGeminiKey) {
         setAiKey((a) => ({ ...a, state: "failed" }));
         api.writeAiCheck({ state: "failed" });
@@ -326,8 +328,13 @@ function Experience({ route }: { route: string }) {
     },
     [],
   );
+  // 키가 없으면 AI 키 설정 창을 강제로 띄운다 (회원·게스트 모두, 다른 창으로 못 빠져나감)
   useEffect(() => {
-    setOverlay(null);
+    if (!needKey) return;
+    setOverlay("aiKey");
+  }, [needKey, overlay]);
+  useEffect(() => {
+    setOverlay(needKey ? "aiKey" : null);
     setMenu(false);
     setMode("view");
     window.scrollTo(0, 0);
@@ -600,6 +607,11 @@ function Experience({ route }: { route: string }) {
   }
   async function generate() {
     if (session.words.length !== 3 || !session.category) return;
+    // 키가 없으면 AI를 쓸 수 없으므로 먼저 키를 연결한다
+    if (!preview && needKey) {
+      setOverlay("aiKey");
+      return;
+    }
     if (preview || !session.sessionId || !session.categoryId) {
       setDraft(makePlan(session.category, session.words));
       setOverlay("loading");
@@ -638,6 +650,11 @@ function Experience({ route }: { route: string }) {
     setOverlay("idea");
   }
   async function createResult() {
+    // 키가 없으면 AI를 쓸 수 없으므로 먼저 키를 연결한다
+    if (!preview && needKey) {
+      setOverlay("aiKey");
+      return;
+    }
     if (preview || !idea?.ideaId) {
       const p = { ...draft, id: crypto.randomUUID() };
       updatePlans([p, ...plans]);
@@ -749,6 +766,11 @@ function Experience({ route }: { route: string }) {
   }
   function refine() {
     if (!result) return;
+    // 키가 없으면 AI를 쓸 수 없으므로 먼저 키를 연결한다
+    if (!preview && needKey) {
+      setOverlay("aiKey");
+      return;
+    }
     setRefining(true);
     if (!preview && result.resultId) {
       api
@@ -813,6 +835,8 @@ function Experience({ route }: { route: string }) {
         .includes(search.toLowerCase()),
   );
   const closeOverlay = () => {
+    // 키가 없으면 AI 키 설정 창은 닫을 수 없다 (단, 키를 막 저장한 직후에는 닫는다)
+    if (overlay === "aiKey" && needKey && !api.hasGeminiKey()) return;
     if (timer.current && overlay === "loading") clearTimeout(timer.current);
     setOverlay(null);
   };
@@ -1301,11 +1325,7 @@ function Experience({ route }: { route: string }) {
                 <p className="result-summary">
                   <span className="desktop-only">{result.summary}</span>
                   <span className="mobile-only">
-                    {
-                      result.summary
-                        .replace("[예시 모드] ", "")
-                        .split(" 세 단어가")[0]
-                    }
+                    {result.summary.split(" 세 단어가")[0]}
                   </span>
                 </p>
               )}
@@ -1318,9 +1338,16 @@ function Experience({ route }: { route: string }) {
                 ))}
               </div>
               <p className="ai-note">
-                {preview || result.aiMode === "mock"
-                  ? "예시 결과예요. 사실 여부와 실현 가능성은 직접 확인해 주세요."
-                  : "AI가 만든 초안이에요. 사실 여부와 실현 가능성은 직접 확인해 주세요."}
+                {result.aiMode === "mock" && !preview ? (
+                  <>
+                    AI 키가 연결되어 있지 않아요.{" "}
+                    <button className="text-link" onClick={() => setOverlay("aiKey")}>
+                      AI 키 설정
+                    </button>
+                  </>
+                ) : (
+                  "AI가 만든 초안이에요. 사실 여부와 실현 가능성은 직접 확인해 주세요."
+                )}
               </p>
             </div>
             <hr className="strong-line" />
@@ -1608,7 +1635,6 @@ function Experience({ route }: { route: string }) {
                 <p className="idea-description">{idea.summary}</p>
                 <p className="muted caption">
                   AI가 만든 초안이에요. 사실 여부와 실현 가능성은 직접 확인해 주세요.
-                  {idea.aiMode === "mock" && " (예시 모드: AI 키가 없어 예시로 만든 결과)"}
                 </p>
                 <div className="idea-actions">
                   <Button onClick={generate} disabled={working}>
@@ -1950,6 +1976,7 @@ function Experience({ route }: { route: string }) {
         <AiKeyModal
           state={aiKey}
           hasKey={hasGeminiKey}
+          required={needKey}
           onClose={closeOverlay}
           onChange={setHasGeminiKey}
           onState={setAiKey}
@@ -1996,6 +2023,7 @@ function Experience({ route }: { route: string }) {
 function AiKeyModal({
   state,
   hasKey,
+  required,
   onClose,
   onChange,
   onState,
@@ -2003,6 +2031,8 @@ function AiKeyModal({
 }: {
   state: AiKeyState;
   hasKey: boolean;
+  /** 키가 없으면 서비스를 쓸 수 없으므로 창을 닫을 수 없다 */
+  required: boolean;
   onClose: () => void;
   onChange: (saved: boolean) => void;
   onState: (s: AiKeyState) => void;
@@ -2109,7 +2139,7 @@ function AiKeyModal({
     } else {
       onState({ state: "unset" });
       api.writeAiCheck(null);
-      notify("예시 모드로 계속돼요. 서버에 AI 키가 설정되어 있지 않아요.");
+      notify("AI 키가 연결되어 있지 않아요. 키를 입력해 주세요.");
     }
   }
 
@@ -2127,12 +2157,22 @@ function AiKeyModal({
   }
 
   return (
-    <Modal label="Gemini API 키 설정" onClose={onClose} className="auth-modal ai-key-modal">
-      <Close onClick={onClose} />
+    <Modal
+      label="Gemini API 키 설정"
+      onClose={onClose}
+      className="auth-modal ai-key-modal"
+      dismissible={!required}
+    >
+      {!required && <Close onClick={onClose} />}
       <h1>AI 키 설정</h1>
       <p className="auth-description">
         입력한 본인의 Gemini API 키로만 AI를 호출해요. 키는 이 브라우저에만 저장되며 서버에 보관되지 않아요.
       </p>
+      {required && (
+        <p className="ai-key-required" role="status">
+          AI를 쓰려면 Gemini API 키가 필요해요. 키를 입력하면 바로 시작할 수 있어요.
+        </p>
+      )}
       <p className={`success-note ${state.state === "failed" ? "failed-note" : ""}`} role="status">
         현재 상태: {aiKeyLabel(state)}
         {state.state === "ok" && model && ` · ${model}`}
@@ -2185,9 +2225,11 @@ function AiKeyModal({
             <Button className="large full" type="button" onClick={recheck} disabled={checking}>
               {checking ? "확인하는 중…" : "연결 확인"}
             </Button>
-            <Button className="large full" type="button" onClick={remove}>
-              키 삭제
-            </Button>
+            {!required && (
+              <Button className="large full" type="button" onClick={remove}>
+                키 삭제
+              </Button>
+            )}
           </>
         )}
       </form>

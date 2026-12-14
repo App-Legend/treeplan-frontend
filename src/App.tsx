@@ -82,6 +82,8 @@ function toPlan(r: api.Result): Plan {
     author: r.authorName,
     aiMode: r.aiMode,
     versions: r.itemVersions,
+    wordReasons: r.wordReasons,
+    improvementQuestions: r.improvementQuestions,
   };
 }
 /** RESULT_UPDATED 알림의 items 한 칸 */
@@ -843,6 +845,18 @@ function Experience({ route }: { route: string }) {
   const shownUser = preview === "21" ? "이팀원" : user;
   const memberCount = session.members?.length ?? (session.team ? 2 : 1);
   const onlineCount = onlineMemberCount(session);
+  const myUserId = api.currentUser()?.id;
+  /** 히스토리 카드의 참여자 표시. 팀 세션이 아니면 숨긴다 */
+  function historyMembers(h: api.HistoryItem) {
+    if (!h.teamSession || !h.members?.length) return null;
+    const names = h.members.map((m) => {
+      const tags = [m.role === "OWNER" ? "방장" : "", m.userId === myUserId ? "나" : ""].filter(Boolean);
+      return `${m.name}${tags.length ? `(${tags.join(", ")})` : ""}`;
+    });
+    // 3명 넘으면 첫 이름만 남기고 전체는 title(툴팁)로 보여 준다
+    const shown = names.length > 2 ? `${names[0]} 외 ${names.length - 1}명` : names.join(" · ");
+    return { shown, title: names.join(" · ") };
+  }
   /** AI 키 상태 버튼 (헤더·작업 화면 상단에서 함께 씀) */
   const aiKeyButton = (cls = "") => (
     <Button
@@ -1337,6 +1351,19 @@ function Experience({ route }: { route: string }) {
                   </span>
                 ))}
               </div>
+              {mode === "view" && !!result.wordReasons?.length && (
+                <div className="word-reasons">
+                  <strong>단어별 연결 이유</strong>
+                  <ul>
+                    {result.wordReasons.map((r) => (
+                      <li key={r.word}>
+                        <span className="chip">{r.word}</span>
+                        <span>{r.reason}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <p className="ai-note">
                 {result.aiMode === "mock" && !preview ? (
                   <>
@@ -1392,6 +1419,18 @@ function Experience({ route }: { route: string }) {
                   )}
                 </section>
               ))}
+              {mode === "view" && !!result.improvementQuestions?.length && (
+                <section className="result-section questions">
+                  <Numbered n={String(result.sections.length + 1).padStart(2, "0")}>더 생각해 볼 질문</Numbered>
+                  <div className="section-body">
+                    <ul className="question-list">
+                      {result.improvementQuestions.map((q, i) => (
+                        <li key={i}>{q}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </section>
+              )}
             </div>
             <div className="document-actions">
               {mode === "view" ? (
@@ -1728,7 +1767,9 @@ function Experience({ route }: { route: string }) {
                   {search || filter !== "전체" ? "검색 결과가 없어요." : "아직 저장된 아이디어가 없어요."}
                 </div>
               ) : (
-                historyItems.map((h) => (
+                historyItems.map((h) => {
+                  const members = historyMembers(h);
+                  return (
                   <button
                     key={h.type + h.id}
                     className="history-item"
@@ -1746,9 +1787,16 @@ function Experience({ route }: { route: string }) {
                       {h.categoryName} · {h.teamSession ? "팀" : "개인"} · {h.type === "IDEA" ? "보관 아이디어 · " : ""}
                       {dateLabel(h.at)}
                     </span>
+                    {members && (
+                      <span className="history-members" title={members.title}>
+                        <Icon name="users" />
+                        {members.shown}
+                      </span>
+                    )}
                     <span className="history-words">{h.words.join(" · ")}</span>
                   </button>
-                ))
+                  );
+                })
               )}
             </div>
           ) : (

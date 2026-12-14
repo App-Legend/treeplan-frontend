@@ -665,13 +665,6 @@ button:not(:disabled):hover {
   letter-spacing: 0.52px;
   line-height: 1.4;
 }
-.random-tag {
-  border: 1px solid #000;
-  border-radius: 99px;
-  padding: 0 6px;
-  font-size: 12px;
-  line-height: 1.4;
-}
 .word-node {
   position: absolute;
   display: flex;

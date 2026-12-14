@@ -966,8 +966,8 @@ function Experience({ route }: { route: string }) {
             </h1>
             <p>
               음식 개발 · 프로그램 개발 · 공모전 기획 중 하나를 고르면,
-              <br className="desktop-only" /> 무작위 단어 3개를 AI가 아이디어와
-              실행안으로 연결해 드려요.
+              <br className="desktop-only" /> 트리에서 마음에 드는 단어 3개를 직접 골라
+              AI가 아이디어와 실행안으로 연결해 드려요.
             </p>
           </section>
           <section className="start-panel" aria-label="시작하기">
@@ -1071,7 +1071,7 @@ function Experience({ route }: { route: string }) {
                 {(() => {
                   const me = session.members?.find((m) => m.name === shownUser);
                   if (me) return `${me.name}${me.role === "OWNER" ? " (방장)" : ""}`;
-                  return `${shownUser || "김방장"}${preview === "21" ? "" : " (방장)"}`;
+                  return `${shownUser || "게스트"}${preview === "21" ? "" : " (방장)"}`;
                 })()}
               </strong>
               <span className="muted caption">참여자 {memberCount}명 · 온라인 {onlineCount}</span>
@@ -1153,7 +1153,7 @@ function Experience({ route }: { route: string }) {
                 <span className="desktop-only">
                   {session.members
                     ? session.members.map((m) => `${m.name}${m.role === "OWNER" ? " (방장)" : ""}`).join(" · ")
-                    : `김방장 (방장)${session.team ? " · 이팀원" : ""}`}
+                    : `${shownUser || "게스트"} (방장)${session.team ? " · 이팀원" : ""}`}
                 </span>
                 <span className="mobile-only">{memberCount}</span>
                 <Icon name="down" />
@@ -1858,11 +1858,11 @@ function Experience({ route }: { route: string }) {
           {(preview || !session.members) && (
           <>
           <div className="member-row">
-            <span className="avatar">김</span>
+            <span className="avatar">{preview ? "김" : (shownUser || "게스트").slice(0, 1)}</span>
             <div>
               <strong>
                 <span className="presence-dot on" aria-hidden="true" />
-                김방장 {preview !== "21" && "(나)"}
+                {preview ? "김방장" : shownUser || "게스트"} {preview !== "21" && "(나)"}
               </strong>
               <p>온라인 · {dateLabel(session.created).split(" ")[1]} 생성</p>
             </div>

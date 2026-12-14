@@ -436,7 +436,7 @@ export default function TreeCanvas({
           <Numbered n="02">단어 트리</Numbered>
           {session.category && (
             <>
-              <span className="desktop-only muted">{session.category} · 고정 가지 2 + 랜덤 가지 1</span>
+              <span className="desktop-only muted">{session.category} · 하위 카테고리 3개</span>
               <span className="mobile-only muted mono">{Math.round(zoom * 100)}%</span>
               {collapsed.size > 0 && (
                 <button className="fix-toggle" onClick={() => setCollapsed(new Set())} onPointerDown={(e) => e.stopPropagation()}>

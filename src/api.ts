@@ -301,6 +301,10 @@ export type Result = {
   loginPrompt: string | null;
   /** 항목별 수정 횟수. 화면이 마지막으로 본 값(기준 버전) */
   itemVersions?: Record<string, number>;
+  /** 단어별 연결 이유. 예전에 만든 결과물은 비어 있을 수 있다 */
+  wordReasons?: { word: string; reason: string }[];
+  /** 아이디어를 더 발전시키는 개선 질문. 없으면 화면에서 숨긴다 */
+  improvementQuestions?: string[];
 };
 export type HistoryItem = {
   type: "RESULT" | "IDEA";
@@ -316,6 +320,8 @@ export type HistoryItem = {
   at: string;
   resultId: number | null;
   canDelete: boolean;
+  /** 그 세션에 함께 있던 참여자 (입장 순). 팀이 아니면 한 명뿐이다 */
+  members?: { userId: number; name: string; role: "OWNER" | "MEMBER" }[];
 };
 
 // ---------- 화면별 요청 ----------

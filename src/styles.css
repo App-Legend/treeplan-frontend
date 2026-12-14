@@ -1025,6 +1025,49 @@ button:not(:disabled):hover {
 .idea-reason p {
   color: var(--secondary);
 }
+/* 결과 화면의 단어별 연결 이유 */
+.word-reasons {
+  padding: 14px 16px;
+  background: var(--canvas);
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.word-reasons strong {
+  display: block;
+  margin-bottom: 8px;
+  color: #000;
+}
+.word-reasons ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.word-reasons li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--secondary);
+}
+.word-reasons .chip {
+  font-size: 12px;
+  padding: 2px 10px 3px;
+  flex-shrink: 0;
+}
+/* 결과 화면의 개선 질문 */
+.question-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.result-section.questions .section-body {
+  padding-left: 34px;
+}
 .idea-actions {
   display: flex;
   gap: 8px;
@@ -1156,6 +1199,18 @@ button:not(:disabled):hover {
 }
 .history-item .history-words {
   color: var(--accent);
+}
+.history-item .history-members {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--secondary);
+}
+.history-item .history-members .icon {
+  flex-shrink: 0;
+  flex-basis: 14px;
+  width: 14px;
+  height: 14px;
 }
 .history-empty {
   padding: 48px 0;
@@ -2314,6 +2369,16 @@ button:not(:disabled):hover {
   }
   .result-section.reason .section-body {
     font-size: 13px;
+  }
+  .result-section.questions .section-body {
+    padding-left: 0;
+  }
+  .word-reasons {
+    padding: 12px 14px;
+  }
+  .word-reasons li {
+    flex-wrap: wrap;
+    gap: 4px 8px;
   }
   .document-actions {
     padding: 0;

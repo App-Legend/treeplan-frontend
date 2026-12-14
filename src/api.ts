@@ -199,6 +199,9 @@ export const deleteGeminiKey = () => localStorage.removeItem(GEMINI_KEY);
 /** AI 키가 Gemini에 의해 거절됐는지 (저장된 키가 잘못된 경우) */
 export const isInvalidAiKey = (e: unknown) => e instanceof ApiError && e.code === "INVALID_AI_KEY";
 
+/** 키가 아예 없어서 AI 기능이 막힌 경우. 키가 틀린 게 아니라 없는 것이라 키 상태는 그대로 둔다 */
+export const isAiKeyRequired = (e: unknown) => e instanceof ApiError && e.code === "AI_KEY_REQUIRED";
+
 /** 마지막으로 확인한 AI 키 상태(키 값은 저장하지 않습니다) */
 export type AiCheckRecord = { state: "ok" | "failed"; mode?: string; source?: string };
 export function readAiCheck(): AiCheckRecord | null {
@@ -340,8 +343,10 @@ export const draw = (sessionId: number, categoryId: number, fixedWords: string[]
   call<Draw>("POST", `/sessions/${sessionId}/draws`, { categoryIds: [categoryId], fixedWords });
 export const generateIdea = (drawId: number) => call<Idea>("POST", `/draws/${drawId}/idea`, undefined, true);
 export const createResult = (ideaId: number) => call<Result>("POST", `/ideas/${ideaId}/result`, undefined, true);
-export const getResult = (id: number) => call<Result>("GET", `/results/${id}`);
-export const updateResult = (id: number, items: Record<string, string>) => call<Result>("PATCH", `/results/${id}`, { items });
+// 결과를 읽고 고칠 때도 저장된 키를 헤더로 보내야 서버가 'mock'이 아닌 실제 사용 방식으로 aiMode를 계산한다
+export const getResult = (id: number) => call<Result>("GET", `/results/${id}`, undefined, true);
+export const updateResult = (id: number, items: Record<string, string>) =>
+  call<Result>("PATCH", `/results/${id}`, { items }, true);
 export const regenerate = (id: number, feedback: string) =>
   call<Result>("POST", `/results/${id}/regenerate`, { feedback }, true);
 export const deleteResult = (id: number) => call<{ success: boolean }>("DELETE", `/results/${id}`);

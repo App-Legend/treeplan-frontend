@@ -967,6 +967,12 @@ button:not(:disabled):hover {
   line-height: 1.5;
   text-align: center;
 }
+.ai-key-required {
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--secondary);
+}
 .idea-modal {
   background: #0007;
 }
@@ -2569,6 +2575,22 @@ button:not(:disabled):hover {
   padding: 6px 14px 7px;
   font-size: 12px;
   color: var(--secondary);
+}
+.ai-key-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 44px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  background: #fff;
+  padding: 7px 8px 7px 16px;
+  font-size: 13px;
+  color: var(--secondary);
+  white-space: nowrap;
 }
 @media (max-width: 767px) {
   .result-title-break {

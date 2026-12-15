@@ -442,3 +442,57 @@ Safari/Firefox 및 실제 휴대기기에서 별도로 검사하지 않았습니
 
 - **브라우저에서 스크롤바가 안 보이는지 직접 확인하지 못했습니다.** 창 높이를 600 / 700 / 900px로 줄여 사이드바를 스크롤했을 때, 스크롤바가 표시되지 않고 텍스트 밀림이 없는지 수동 확인이 필요합니다.
 - **AI 키 발급 링크를 눌러 실제로 이동하는지 확인하지 못했습니다.** `href`가 빈 값인 상태라 현재는 아무 동작도 하지 않습니다.
+
+## 단어 트리 참여자 커서 + AI 키 설정 창 개선 (2026-12-16)
+
+브랜치 `feat/word-tree-presence`(기준 `dev`). 이슈 #42(단어 트리 참여자 커서)와 AI 키 설정 창 UX 요청을 함께 처리했습니다.
+
+### 1. 단어 트리에서도 팀원이 보고 있는 단어 표시 (이슈 #42)
+
+**백엔드 확인**: 백엔드 PR #47이 dev에 머지돼 있어 바로 붙일 수 있었습니다.
+
+- 보내기: 기존과 같은 통로 `SEND /app/sessions/{sessionId}/presence`에 `{ categoryId, wordId?, state }` (`resultId` 없음). 백엔드 `PresenceMessages.Message.isWord()`가 `resultId == null && categoryId != null`으로 구분합니다.
+- 받기: `PRESENCE` 이벤트의 `data.scope`가 `"WORD"`면 단어 트리용(`userId`, `name`, `categoryId`, `wordId`, `word`, `state`, `expiresAt`), `"RESULT"`면 기존 결과물 커서.
+- 처음 트리를 열 때: `GET /sessions/{sessionId}/categories/{categoryId}/presence` → 지금 그 분야 트리를 보는 팀원 목록.
+
+**변경 파일**:
+
+- `src/realtime.ts`: `PresenceMessage`에 `categoryId`·`wordId` 추가, `resultId`를 optional로 변경.
+- `src/api.ts`: `WordPresence` 타입과 `wordPresence(sessionId, categoryId)` 추가.
+- `src/App.tsx`:
+  - `wordPresence` 상태를 `presence`(결과물 커서)와 **따로** 둡니다. `PRESENCE` 이벤트를 `scope`로 분기합니다.
+  - 트리 화면 진입 시 `VIEWING`(categoryId만) 전송 + 초기 목록 조회, 이탈 시 `IDLE`.
+  - 서버 TTL 30초에 맞춰 **20초 heartbeat**. 같은 단어·같은 상태면 다시 보내지 않고, heartbeat만 강제 재전송합니다(`force`).
+  - 5초 간격 정리 타이머에서 만료된 결과물 커서와 단어 커서를 함께 지웁니다.
+- `src/TreeCanvas.tsx`: `watchers`·`onWordPresence` prop을 받아 단어·가지 노드 hover/포커스로 `VIEWING`, 가지 뻗는 동안 `EDITING`를 알립니다. 단어 옆에 "OO님이 보는 중 / 고치는 중"을, 트리만 보는 팀원은 캔버스 라벨 아래에 보여 줍니다.
+- `src/styles.css`: `.word-watchers`, `.tree-watchers` 스타일 추가.
+
+### 2. AI 키 설정 창 닫기 버튼 + 발급 절차 아코디언
+
+**변경** (`src/App.tsx`, `src/ui.tsx`, `src/styles.css`):
+
+- 우측 상단 **닫기 버튼**을 항상 표시합니다(기존에는 키가 없을 때 숨겨져 있었습니다).
+- "발급 및 적용방법"을 `<details>` 아코디언으로 접어 두었습니다. 펼치면 10단계 순서 목록이 나옵니다.
+- `Modal`의 `dismissible` prop은 더 이상 쓰는 곳이 없어 제거했습니다. 배경 클릭·Esc로 모두 닫힙니다.
+- 제목과 닫기 버튼을 `.ai-key-head`(sticky)로 묶어, 내용이 길어 스크롤해도 닫기 버튼이 항상 보입니다.
+- **AI 키 게이트는 그대로**입니다. 키가 없으면 창은 닫을 수 있지만, 단어 뻗기·아이디어 생성·실행안 생성·보완은 요청을 보내지 않고 키 설정 창으로 안내합니다.
+
+### CLI 검증
+
+- `npx tsc -b` 통과.
+- `npm run build`(타입 검사 + 빌드) 통과.
+- `VITE_BASE=/team2/ VITE_API_BASE=/team2/api npx vite build` 통과. `dist/index.html`의 자산 주소가 `/team2/assets/…`입니다.
+- `git diff --check` 통과.
+
+### 브라우저 자동 검증 (로컬 `vite preview`, 1440×900 / 390×844)
+
+- 키가 없는 상태로 열면 AI 키 설정 창이 뜨고 **닫기 버튼**이 보입니다.
+- 닫기 버튼·Esc·배경 클릭 모두 창을 닫습니다. 닫은 뒤 배경 버튼("새로 시작하기")이 정상 동작하고 `inert`가 남지 않습니다.
+- 아코디언을 누르면 `expanded=true`로 바뀌고 10단계 목록이 나옵니다.
+- 모바일(390px)에서 아코디언을 펼치면 모달이 스크롤됩니다. 스크롤 후에도 제목과 닫기 버튼은 상단에 고정되고 서로 겹치지 않습니다(제목 right 257px vs 닫기 버튼 left 358px).
+- 로그인 모달 등 다른 모달은 영향 없이 정상 동작합니다.
+
+### 실행하지 못한 것
+
+- **두 브라우저로 실제 단어 트리 커서를 확인하지 못했습니다.** 백엔드 dev 배포 반영이 선행되어야 하고, 로컬에 백엔드가 없습니다. 단어 옆 이름 표시, 20초 heartbeat, 30초 후 자동 삭제, 분야 이동 시 `IDLE`는 수동 검증이 필요합니다.
+- 실제 Gemini 키 저장·연결 확인 흐름은 확인하지 못했습니다.

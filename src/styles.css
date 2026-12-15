@@ -550,6 +550,19 @@ button:not(:disabled):hover {
   font-size: 11px;
   color: #000;
 }
+/* 트리만 보고 있는 팀원 */
+.tree-watchers {
+  position: absolute;
+  left: 24px;
+  top: 62px;
+  z-index: 2;
+  pointer-events: none;
+  margin: 0;
+  padding-left: 34px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--accent);
+}
 .canvas-toolbar {
   position: absolute;
   right: 24px;
@@ -694,6 +707,15 @@ button:not(:disabled):hover {
   border-radius: 99px;
   padding: 1px 10px 2px;
   line-height: 1.4;
+  white-space: nowrap;
+}
+/* 그 단어를 보고·고치는 팀원 이름 */
+.word-watchers {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--accent);
+  text-align: center;
   white-space: nowrap;
 }
 .word-node.fixed .word-pill {
@@ -853,6 +875,24 @@ button:not(:disabled):hover {
   right: 20px;
   top: 16px;
 }
+/* AI 키 창은 내용이 길어 스크롤된다. 제목과 닫기 버튼은 항상 위에 남긴다 */
+.ai-key-head {
+  position: sticky;
+  top: -1px;
+  z-index: 2;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+  padding: 2px 0 4px;
+}
+.ai-key-modal .ai-key-head .close {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
 .auth-modal .dialog {
   width: 440px;
   padding: 28px 36px;
@@ -1009,6 +1049,51 @@ button:not(:disabled):hover {
   color: var(--accent);
   text-decoration: underline;
   word-break: break-all;
+}
+/* 발급·적용 절차를 접어 두는 아코디언 */
+.ai-key-accordion {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fafafb;
+}
+.ai-key-accordion summary {
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--secondary);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.ai-key-accordion summary::-webkit-details-marker {
+  display: none;
+}
+.ai-key-accordion summary::before {
+  content: "+";
+  font-weight: 600;
+  color: var(--accent);
+}
+.ai-key-accordion[open] summary::before {
+  content: "−";
+}
+.ai-key-steps {
+  margin: 0;
+  padding: 0 14px 14px 30px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--secondary);
+  text-align: left;
+}
+.ai-key-steps li {
+  padding-left: 2px;
+}
+.ai-key-steps li + li {
+  margin-top: 4px;
 }
 .idea-modal {
   background: #0007;

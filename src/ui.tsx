@@ -62,15 +62,20 @@ export function Modal({
   label,
   onClose,
   className = "",
+  dismissible = true,
 }: {
   children: ReactNode;
   label: string;
   onClose: () => void;
   className?: string;
+  /** false면 배경 클릭·Esc로 닫지 못하게 한다 (필수 입력 창) */
+  dismissible?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
+  const canClose = useRef(dismissible);
+  canClose.current = dismissible;
   useEffect(() => {
     const prior = document.activeElement as HTMLElement;
     const old = document.body.style.overflow;
@@ -83,7 +88,7 @@ export function Modal({
     });
     const timer = setTimeout(() => ref.current?.focus(), 0);
     function key(e: KeyboardEvent) {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && canClose.current) {
         e.preventDefault();
         close.current();
       }
@@ -129,7 +134,7 @@ export function Modal({
     <div
       className={`overlay ${className}`}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (dismissible && e.target === e.currentTarget) onClose();
       }}
     >
       <div

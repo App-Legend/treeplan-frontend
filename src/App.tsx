@@ -5,6 +5,7 @@ import TreeCanvas from "./TreeCanvas";
 import TreeCanvasPreview from "./TreeCanvasPreview";
 import * as api from "./api";
 import { subscribeSession } from "./realtime";
+import type { PresenceMessage, SessionSubscription } from "./realtime";
 import {
   categories,
   initialSession,
@@ -30,13 +31,14 @@ type Overlay =
   | "save"
   | "treeReset"
   | "aiKey"
+  | "category"
   | null;
 const go = (path: string) => {
   location.hash = path;
 };
 const errorText = (e: unknown) =>
   e instanceof api.ApiError ? e.message : "요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.";
-/** AI 키 상태: unset 예시 모드 / ok 연결됨 / failed 확인 실패 / unknown 아직 확인 안 함 */
+/** AI 키 상태: unset 키 없음 / ok 연결됨 / failed 확인 실패 / unknown 아직 확인 안 함 */
 type AiKeyState = { state: "unset" | "ok" | "failed" | "unknown"; mode?: string; source?: string };
 const aiKeyLabel = (a: AiKeyState) =>
   a.state === "failed"
@@ -47,7 +49,7 @@ const aiKeyLabel = (a: AiKeyState) =>
         ? "AI 사용 중(서버 키)"
         : a.state === "ok"
           ? "AI 키 연결됨"
-          : "예시 모드";
+          : "AI 키 필요";
 /** "gemini:모델이름" → "모델이름" */
 const aiModel = (mode?: string) => (mode?.startsWith("gemini:") ? mode.slice(7) : mode || "");
 /** 상태 점 색: 연결됨(보라) / 확인 실패(빨강) / 그 외(회색) */
@@ -60,8 +62,8 @@ const initialAiKey = (): AiKeyState => {
     if (!saved) return { state: "unknown" };
     return { state: saved.state, mode: saved.mode, source: saved.source };
   }
-  // 키가 없으면 서버 키 사용 여부만 알고 있을 수 있다
-  return saved?.source === "SERVER_KEY" ? { state: "ok", source: "SERVER_KEY" } : { state: "unset" };
+  // 키가 없으면 서버 키 설정 여부와 무관하게 '키 필요'로 본다 (사용자 키가 있어야 쓸 수 있다)
+  return { state: "unset" };
 };
 /** 서버 결과물 → 화면의 Plan 형식 */
 function toPlan(r: api.Result): Plan {
@@ -71,6 +73,7 @@ function toPlan(r: api.Result): Plan {
     resultSessionId: r.sessionId,
     title: r.title,
     category: r.categoryName as Category,
+    categoryId: r.categoryId,
     words: r.words,
     summary: r.ideaSummary,
     sections: r.items.map((i) => ({ title: i.label, body: i.content })),
@@ -82,6 +85,8 @@ function toPlan(r: api.Result): Plan {
     author: r.authorName,
     aiMode: r.aiMode,
     versions: r.itemVersions,
+    wordReasons: r.wordReasons,
+    improvementQuestions: r.improvementQuestions,
   };
 }
 /** RESULT_UPDATED 알림의 items 한 칸 */
@@ -101,6 +106,29 @@ function applyResultUpdate(p: Plan, items: Record<string, ResultUpdateItem>): Pl
     ),
   };
 }
+/** 팀원 커서(글자 위치)에 맞춰 본문을 잘라 그 자리에 표시를 넣는다. 읽기 모드 전용 */
+function renderWithCursor(body: string, cursor: number, name: string) {
+  const at = Math.min(Math.max(cursor, 0), body.length);
+  // 커서가 어느 줄 몇 번째 글자인지 세서, 그 줄 앞뒤로 자른다
+  const lines = body.split("\n");
+  let seen = 0;
+  return lines.map((line, n) => {
+    const start = seen;
+    seen += line.length + 1; // 줄바꿈 1자
+    const hit = at >= start && at <= start + line.length;
+    if (!hit) return <p key={n}>{line}</p>;
+    const offset = Math.min(at - start, line.length);
+    return (
+      <p key={n}>
+        {line.slice(0, offset)}
+        <span className="presence-cursor" title={`${name}님이 고치는 위치`}>
+          <span className="presence-cursor-name">{name}</span>
+        </span>
+        {line.slice(offset)}
+      </p>
+    );
+  });
+}
 type IdeaView = {
   ideaId?: number;
   title: string;
@@ -109,7 +137,7 @@ type IdeaView = {
   failure?: string | null;
   words: string[];
   aiMode?: string;
-  /** 저장된 AI 키가 거절돼 실패한 경우 */
+  /** AI 키 문제(거절 또는 없음)로 실패한 경우 */
   invalidKey?: boolean;
 };
 const dateLabel = (s: string, short = false) => {
@@ -204,6 +232,12 @@ function Experience({ route }: { route: string }) {
   const staleRef = useRef(false);
   const [returnAfterLogin, setReturnAfterLogin] = useState(false);
   const [catIds, setCatIds] = useState<Record<string, number>>({});
+  /** 서버 카테고리 전체 목록. custom=true인 것이 내가 만든 것 (로그인 시에만 옴) */
+  const [catList, setCatList] = useState<api.CategoryDto[]>([]);
+  /** 카테고리 창이 수정 모드인지 (null이면 새로 만들기) */
+  const [editingCategory, setEditingCategory] = useState<api.CategoryDto | null>(null);
+  /** 화면에 보여줄 분야 이름 목록. 서버 목록을 쓰고, 못 받아오면 기본 3개만 보인다 */
+  const categoryNames = catList.length ? catList.map((c) => c.name) : categories;
   const [idea, setIdea] = useState<IdeaView | null>(null);
   const [serverResult, setServerResult] = useState<Plan | null>(null);
   const [resultLoading, setResultLoading] = useState(false);
@@ -212,11 +246,18 @@ function Experience({ route }: { route: string }) {
   const [saveMessage, setSaveMessage] = useState("");
   /** 팀원 알림이 오면 늘려서 트리를 다시 불러오게 한다 */
   const [liveKey, setLiveKey] = useState(0);
+  /** 다른 참여자가 지금 보거나 고치는 항목 (커서 표시용) */
+  const [presence, setPresence] = useState<Record<number, { name: string; itemKey?: string; state: string; cursor?: number; expiresAt?: string }>>({});
+  const subscriptionRef = useRef<SessionSubscription | null>(null);
+  /** 마지막으로 알리려던 커서 상태. 구독이 아직 없을 때도 잃지 않게 보관한다 */
+  const presenceSentRef = useRef<PresenceMessage | null>(null);
   /** 트리 초기화할 때 고정한 단어를 남길지 */
   const [keepFixed, setKeepFixed] = useState(true);
   const [hasGeminiKey, setHasGeminiKey] = useState(api.hasGeminiKey);
-  /** AI 키 상태: unset 예시 모드 / ok 연결됨 / failed 확인 실패 */
+  /** AI 키 상태: unset 키 없음 / ok 연결됨 / failed 확인 실패 */
   const [aiKey, setAiKey] = useState<AiKeyState>(initialAiKey);
+  /** 사용자 키가 없으면 서비스를 쓸 수 없다. 키 입력 창을 강제로 띄운다(회원·게스트 모두) */
+  const needKey = !preview && !hasGeminiKey;
   // AI 요청에서 저장된 키가 거절되면 모든 화면에서 상태를 '확인 실패'로 바꾼다
   useEffect(
     () =>
@@ -230,7 +271,7 @@ function Experience({ route }: { route: string }) {
   const noteAiMode = (aiMode: string) => {
     if (!aiMode) return;
     if (aiMode === "mock") {
-      // 저장한 키가 있는데 예시 결과가 오면 키가 안 쓰인 것
+      // 키를 연결했어도 예시 결과가 오면 키가 안 쓰인 것
       if (hasGeminiKey) {
         setAiKey((a) => ({ ...a, state: "failed" }));
         api.writeAiCheck({ state: "failed" });
@@ -282,6 +323,11 @@ function Experience({ route }: { route: string }) {
   // 실시간 알림 핸들러가 최신 상태를 보도록 ref 동기화
   editingRef.current = page === "result" && mode === "edit";
   resultRef.current = page === "result" ? result : undefined;
+  /** 팀원에게 내가 지금 보거나 고치는 항목을 알린다 */
+  function sendPresence(message: PresenceMessage) {
+    presenceSentRef.current = message;
+    subscriptionRef.current?.sendPresence(message);
+  }
   const notify = (message: string, action?: { label: string; run: () => void }) => {
     setToast(message);
     setToastAction(action ?? null);
@@ -291,8 +337,14 @@ function Experience({ route }: { route: string }) {
       setToastAction(null);
     }, 4500);
   };
-  /** AI 요청이 키 거절(400 INVALID_AI_KEY)로 실패했을 때: 상태를 '확인 실패'로 바꾸고 설정 창으로 안내 */
+  /** AI 요청이 키 문제(400 INVALID_AI_KEY / AI_KEY_REQUIRED)로 실패했을 때 설정 창으로 안내 */
   const aiError = (e: unknown, fallback: string) => {
+    // 키가 없는 것은 틀린 게 아니므로 상태를 '확인 실패'로 바꾸지 않는다
+    if (api.isAiKeyRequired(e))
+      return notify(errorText(e) || fallback, {
+        label: "AI 키 설정",
+        run: () => setOverlay("aiKey"),
+      });
     if (!api.isInvalidAiKey(e)) return notify(errorText(e));
     api.writeAiCheck({ state: "failed" });
     setAiKey((a) => ({ ...a, state: "failed" }));
@@ -320,8 +372,13 @@ function Experience({ route }: { route: string }) {
     },
     [],
   );
+  // 키가 없으면 AI 키 설정 창을 강제로 띄운다 (회원·게스트 모두, 다른 창으로 못 빠져나감)
   useEffect(() => {
-    setOverlay(null);
+    if (!needKey) return;
+    setOverlay("aiKey");
+  }, [needKey, overlay]);
+  useEffect(() => {
+    setOverlay(needKey ? "aiKey" : null);
     setMenu(false);
     setMode("view");
     window.scrollTo(0, 0);
@@ -351,13 +408,26 @@ function Experience({ route }: { route: string }) {
   }, [page, resultId]);
   useEffect(() => {
     if (preview) return;
-    const off = api.onAuthChange((u) => setUser(u && !u.guest ? u.name : null));
+    // 로그인하면 내가 만든 카테고리가 목록에 새로 뜨므로 다시 불러온다
+    const off = api.onAuthChange((u) => {
+      setUser(u && !u.guest ? u.name : null);
+      api
+        .categories()
+        .then((cs) => {
+          setCatIds(Object.fromEntries(cs.map((c) => [c.name, c.id])));
+          setCatList(cs);
+        })
+        .catch(() => {});
+    });
     // 서버가 아직 안 떠 있으면 카테고리 목록을 3초마다 다시 받아 온다
     let retry: ReturnType<typeof setTimeout> | undefined;
     const loadCategories = () =>
       api
         .categories()
-        .then((cs) => setCatIds(Object.fromEntries(cs.map((c) => [c.name, c.id]))))
+        .then((cs) => {
+          setCatIds(Object.fromEntries(cs.map((c) => [c.name, c.id])));
+          setCatList(cs);
+        })
         .catch(() => {
           retry = setTimeout(loadCategories, 3000);
         });
@@ -392,6 +462,32 @@ function Experience({ route }: { route: string }) {
       })
       .finally(() => setResultLoading(false));
   }, [page, resultId, user]);
+  // 결과물을 보고 있으면 팀원에게 알린다. 화면을 떠나면 상태를 지운다
+  useEffect(() => {
+    if (preview || page !== "result" || !result?.resultId) return;
+    sendPresence({ resultId: result.resultId, state: "VIEWING" });
+    return () => {
+      sendPresence({ resultId: result.resultId!, state: "IDLE" });
+    };
+  }, [page, result?.resultId]);
+  // 서버는 30초 안에 다시 알려 온 사람만 남긴다. 시간이 지난 표시도 여기서 지운다
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setPresence((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        for (const [uid, p] of Object.entries(prev)) {
+          if (p.expiresAt && Date.parse(p.expiresAt) <= now) {
+            delete next[Number(uid)];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 5000);
+    return () => clearInterval(timer);
+  }, []);
   /** 팀원이 고친 실행안 칸을 화면에 반영한다 (RESULT_UPDATED).
    * 편집 중인 칸은 덮어쓰지 않고, 편집이 끝난 뒤 서버에서 다시 불러온다. */
   const handleResultUpdated = (e: { data: Record<string, unknown> }) => {
@@ -423,7 +519,7 @@ function Experience({ route }: { route: string }) {
     const sid =
       page === "session" ? session.sessionId : page === "result" ? serverResult?.resultSessionId : undefined;
     if (!sid) return;
-    return subscribeSession(sid, api.accessToken, (e) => {
+    const sub = subscribeSession(sid, api.accessToken, (e) => {
       const me = api.currentUser()?.id;
       const mine = e.data.byUserId === me || e.data.userId === me || e.data.authorId === me;
       const name = String(e.data.name ?? e.data.authorName ?? "팀원");
@@ -478,11 +574,37 @@ function Experience({ route }: { route: string }) {
         case "RESULT_UPDATED":
           handleResultUpdated(e);
           break;
+        case "PRESENCE": {
+          const userId = Number(e.data.userId);
+          if (userId === api.currentUser()?.id) break;
+          const state = String(e.data.state ?? "VIEWING");
+          setPresence((prev) => {
+            const next = { ...prev };
+            if (state === "IDLE") delete next[userId];
+            else
+              next[userId] = {
+                name: String(e.data.name ?? "팀원"),
+                itemKey: e.data.itemKey ? String(e.data.itemKey) : undefined,
+                state,
+                cursor: typeof e.data.cursor === "number" ? e.data.cursor : undefined,
+                expiresAt: e.data.expiresAt ? String(e.data.expiresAt) : undefined,
+              };
+            return next;
+          });
+          break;
+        }
         case "SESSION_CLOSED":
           notify("방장이 세션을 종료했어요. 결과는 볼 수 있지만 새로 만들 수는 없어요.");
           break;
       }
     });
+    subscriptionRef.current = sub;
+    // 구독이 늦게 열렸을 때 보내지 못한 커서 상태를 지금 보낸다
+    if (presenceSentRef.current) sub.sendPresence(presenceSentRef.current);
+    return () => {
+      if (subscriptionRef.current === sub) subscriptionRef.current = null;
+      sub.close();
+    };
   }, [page, session.sessionId, serverResult?.resultSessionId, user]);
   async function refreshSession(id: number, base: Session = session) {
     const info = await api.sessionInfo(id);
@@ -548,10 +670,68 @@ function Experience({ route }: { route: string }) {
       setCodeError(errorText(err));
     }
   }
+  /** 카테고리 목록을 다시 읽는다 (만들기·수정·삭제 뒤) */
+  async function reloadCategories() {
+    const cs = await api.categories();
+    setCatIds(Object.fromEntries(cs.map((c) => [c.name, c.id])));
+    setCatList(cs);
+    return cs;
+  }
+  function openCategoryCreate() {
+    setEditingCategory(null);
+    setOverlay("category");
+  }
+  function openCategoryEdit(c: api.CategoryDto) {
+    setEditingCategory(c);
+    setOverlay("category");
+  }
+  async function saveCategory(c: api.CategoryDetail, isEdit: boolean) {
+    const oldName = editingCategory?.name;
+    try {
+      await reloadCategories();
+      setOverlay(null);
+      setEditingCategory(null);
+      // 이름을 바꿨다면 지금 고른 분야도 새 이름으로 따라간다 (같은 분야라 고정 단어는 그대로 둔다)
+      if (oldName && session.category === oldName) {
+        updateSession({ ...session, category: c.name, categoryId: c.id });
+      }
+      notify(isEdit ? "카테고리를 고쳤어요." : "'" + c.name + "' 카테고리를 만들었어요.");
+    } catch (e) {
+      notify(errorText(e));
+    }
+  }
+  async function removeCategory(c: api.CategoryDto) {
+    try {
+      await api.deleteCategory(c.id);
+      const cs = await reloadCategories();
+      setOverlay(null);
+      setEditingCategory(null);
+      // 지운 분야를 고르고 있었다면 남아 있는 첫 분야로 옮긴다 (id는 방금 읽은 목록에서 바로 쓴다)
+      if (session.category === c.name) {
+        const next = cs[0];
+        if (next) {
+          updateSession({
+            ...session,
+            category: next.name,
+            categoryId: next.id,
+            words: [],
+            drawId: undefined,
+            drawWords: undefined,
+            expanded: false,
+            reroll: 0,
+          });
+        } else updateSession({ ...session, category: null, categoryId: undefined });
+      }
+      notify("카테고리를 지웠어요.");
+    } catch (e) {
+      notify(errorText(e));
+    }
+  }
   function changeCategory(category: Category) {
     updateSession({
       ...session,
       category,
+      // 목록을 아직 못 받았으면 번호 없이 고른다. TreeCanvas가 서버에서 찾아 채운다
       categoryId: catIds[category],
       words: [],
       drawId: undefined,
@@ -594,6 +774,11 @@ function Experience({ route }: { route: string }) {
   }
   async function generate() {
     if (session.words.length !== 3 || !session.category) return;
+    // 키가 없으면 AI를 쓸 수 없으므로 먼저 키를 연결한다
+    if (!preview && needKey) {
+      setOverlay("aiKey");
+      return;
+    }
     if (preview || !session.sessionId || !session.categoryId) {
       setDraft(makePlan(session.category, session.words));
       setOverlay("loading");
@@ -622,15 +807,21 @@ function Experience({ route }: { route: string }) {
       if (r.status === "SUCCESS") updateSession({ ...session, drawId: undefined, drawWords: undefined });
     } catch (e) {
       const invalidKey = api.isInvalidAiKey(e);
+      const keyRequired = api.isAiKeyRequired(e);
       if (invalidKey) {
         api.writeAiCheck({ state: "failed" });
         setAiKey((a) => ({ ...a, state: "failed" }));
       }
-      setIdea({ title: "", summary: "", status: "FAILED", failure: errorText(e), words, invalidKey });
+      setIdea({ title: "", summary: "", status: "FAILED", failure: errorText(e), words, invalidKey: invalidKey || keyRequired });
     }
     setOverlay("idea");
   }
   async function createResult() {
+    // 키가 없으면 AI를 쓸 수 없으므로 먼저 키를 연결한다
+    if (!preview && needKey) {
+      setOverlay("aiKey");
+      return;
+    }
     if (preview || !idea?.ideaId) {
       const p = { ...draft, id: crypto.randomUUID() };
       updatePlans([p, ...plans]);
@@ -705,6 +896,26 @@ function Experience({ route }: { route: string }) {
     staleRef.current = false;
     api.getResult(resultId).then((r) => setServerResult(toPlan(r))).catch(() => {});
   }
+  /** 팀원이 먼저 고친 항목이 있으면 서버가 409로 거절한다. 충돌한 칸을 최신 내용으로 바꾸고 다시 저장할 수 있게 한다 */
+  function handleConflict(e: unknown, resultId: number, changed: Record<string, string>) {
+    const data = api.staleVersionData(e);
+    const current = data?.current ? toPlan(data.current) : null;
+    if (current) setServerResult(current);
+    else api.getResult(resultId).then((r) => setServerResult(toPlan(r))).catch(() => {});
+    // 서버가 알려 준 충돌 항목만 최신 내용으로 바꿔 준다. 나머지 칸은 내 입력을 그대로 둔다.
+    const stale = new Set(data?.staleItems ?? Object.keys(changed));
+    setEdit((prev) => ({
+      ...prev,
+      sections: prev.sections.map((s, i) => {
+        const key = result?.keys?.[i];
+        if (!key || !stale.has(key)) return s;
+        const latest = current?.sections[i]?.body;
+        return latest === undefined ? s : { ...s, body: latest };
+      }),
+    }));
+    setMode("edit");
+    notify("팀원이 먼저 고쳤어요. 최신 내용으로 바꿨으니 다시 저장해 주세요.");
+  }
   function saveEdit() {
     if (!edit.title.trim()) {
       notify("제목을 입력해 주세요.");
@@ -724,15 +935,22 @@ function Experience({ route }: { route: string }) {
         notify("바뀐 내용이 없어요.");
         return;
       }
+      // 마지막으로 본 항목별 수정 횟수를 함께 보내면, 그 사이 팀원이 고친 칸은 덮어쓰지 않는다
+      const baseVersions = Object.fromEntries(
+        Object.keys(items).map((k) => [k, result.versions?.[k] ?? 0]),
+      );
       api
-        .updateResult(result.resultId, items)
+        .updateResult(result.resultId, items, baseVersions)
         .then((r) => {
           setServerResult(toPlan(r));
           setMode("view");
           reloadIfStale(r.resultId);
           notify("변경 사항을 저장했어요.");
         })
-        .catch((e) => notify(errorText(e)));
+        .catch((e) => {
+          if (api.isStaleVersion(e)) handleConflict(e, result.resultId!, items);
+          else notify(errorText(e));
+        });
       return;
     }
     if (preview) setDraft(next);
@@ -742,6 +960,11 @@ function Experience({ route }: { route: string }) {
   }
   function refine() {
     if (!result) return;
+    // 키가 없으면 AI를 쓸 수 없으므로 먼저 키를 연결한다
+    if (!preview && needKey) {
+      setOverlay("aiKey");
+      return;
+    }
     setRefining(true);
     if (!preview && result.resultId) {
       api
@@ -806,12 +1029,26 @@ function Experience({ route }: { route: string }) {
         .includes(search.toLowerCase()),
   );
   const closeOverlay = () => {
+    // 키가 없으면 AI 키 설정 창은 닫을 수 없다 (단, 키를 막 저장한 직후에는 닫는다)
+    if (overlay === "aiKey" && needKey && !api.hasGeminiKey()) return;
     if (timer.current && overlay === "loading") clearTimeout(timer.current);
     setOverlay(null);
   };
   const shownUser = preview === "21" ? "이팀원" : user;
   const memberCount = session.members?.length ?? (session.team ? 2 : 1);
   const onlineCount = onlineMemberCount(session);
+  const myUserId = api.currentUser()?.id;
+  /** 히스토리 카드의 참여자 표시. 팀 세션이 아니면 숨긴다 */
+  function historyMembers(h: api.HistoryItem) {
+    if (!h.teamSession || !h.members?.length) return null;
+    const names = h.members.map((m) => {
+      const tags = [m.role === "OWNER" ? "방장" : "", m.userId === myUserId ? "나" : ""].filter(Boolean);
+      return `${m.name}${tags.length ? `(${tags.join(", ")})` : ""}`;
+    });
+    // 3명 넘으면 첫 이름만 남기고 전체는 title(툴팁)로 보여 준다
+    const shown = names.length > 2 ? `${names[0]} 외 ${names.length - 1}명` : names.join(" · ");
+    return { shown, title: names.join(" · ") };
+  }
   /** AI 키 상태 버튼 (헤더·작업 화면 상단에서 함께 씀) */
   const aiKeyButton = (cls = "") => (
     <Button
@@ -935,8 +1172,8 @@ function Experience({ route }: { route: string }) {
             </h1>
             <p>
               음식 개발 · 프로그램 개발 · 공모전 기획 중 하나를 고르면,
-              <br className="desktop-only" /> 무작위 단어 3개를 AI가 아이디어와
-              실행안으로 연결해 드려요.
+              <br className="desktop-only" /> 트리에서 마음에 드는 단어 3개를 직접 골라
+              AI가 아이디어와 실행안으로 연결해 드려요.
             </p>
           </section>
           <section className="start-panel" aria-label="시작하기">
@@ -1040,7 +1277,7 @@ function Experience({ route }: { route: string }) {
                 {(() => {
                   const me = session.members?.find((m) => m.name === shownUser);
                   if (me) return `${me.name}${me.role === "OWNER" ? " (방장)" : ""}`;
-                  return `${shownUser || "김방장"}${preview === "21" ? "" : " (방장)"}`;
+                  return `${shownUser || "게스트"}${preview === "21" ? "" : " (방장)"}`;
                 })()}
               </strong>
               <span className="muted caption">참여자 {memberCount}명 · 온라인 {onlineCount}</span>
@@ -1053,24 +1290,51 @@ function Experience({ route }: { route: string }) {
               마음에 드는 단어 3개에 &apos;고정&apos;을 눌러 주세요.
             </p>
             <div className="category-cards">
-              {categories.map((c) => (
-                <button
+              {categoryNames.map((c) => {
+                const found = catList.find((x) => x.name === c);
+                return (
+                <div
                   key={c}
                   className={`category-card ${session.category === c ? "selected" : ""}`}
-                  aria-pressed={session.category === c}
-                  onClick={() => changeCategory(c)}
                 >
-                  <span className="category-art" aria-hidden="true">
-                    {session.category === c && (
-                      <img src={asset("check-white.svg")} alt="" />
-                    )}
+                  <button
+                    className="category-card-main"
+                    aria-pressed={session.category === c}
+                    onClick={() => changeCategory(c)}
+                  >
+                    <span className="category-art" aria-hidden="true">
+                      {session.category === c && (
+                        <img src={asset("check-white.svg")} alt="" />
+                      )}
+                    </span>
+                    <span className="category-text">
+                      <strong>{c}</strong>
+                      <small>{categoryHints[c] ?? "나만의 아이디어 분야"}</small>
+                    </span>
+                  </button>
+                  {found?.custom && (
+                    <button
+                      className="category-edit"
+                      aria-label={`${c} 카테고리 수정`}
+                      onClick={() => openCategoryEdit(found)}
+                    >
+                      수정
+                    </button>
+                  )}
+                </div>
+                );
+              })}
+              {user && !preview && (
+                <button className="category-add" onClick={openCategoryCreate}>
+                  <span className="category-add-icon" aria-hidden="true">
+                    <Icon name="plus" />
                   </span>
                   <span className="category-text">
-                    <strong>{c}</strong>
-                    <small>{categoryHints[c]}</small>
+                    <strong>카테고리 만들기</strong>
+                    <small>나만의 분야와 하위 3개를 정해요</small>
                   </span>
                 </button>
-              ))}
+              )}
             </div>
             <div className="side-history-head">
               <span>히스토리</span>
@@ -1122,7 +1386,7 @@ function Experience({ route }: { route: string }) {
                 <span className="desktop-only">
                   {session.members
                     ? session.members.map((m) => `${m.name}${m.role === "OWNER" ? " (방장)" : ""}`).join(" · ")
-                    : `김방장 (방장)${session.team ? " · 이팀원" : ""}`}
+                    : `${shownUser || "게스트"} (방장)${session.team ? " · 이팀원" : ""}`}
                 </span>
                 <span className="mobile-only">{memberCount}</span>
                 <Icon name="down" />
@@ -1132,7 +1396,7 @@ function Experience({ route }: { route: string }) {
           <div className="category-band">
             <Numbered n="01">어떤 아이디어를 만들까요?</Numbered>
             <div className="category-options">
-              {categories.map((c) => (
+              {categoryNames.map((c) => (
                 <Button
                   key={c}
                   variant={session.category === c ? "dark" : "secondary"}
@@ -1142,6 +1406,12 @@ function Experience({ route }: { route: string }) {
                   {c}
                 </Button>
               ))}
+              {user && !preview && (
+                <Button variant="secondary" onClick={openCategoryCreate}>
+                  <Icon name="plus" />
+                  카테고리 만들기
+                </Button>
+              )}
             </div>
             <p className="category-help">
               {session.category
@@ -1294,11 +1564,7 @@ function Experience({ route }: { route: string }) {
                 <p className="result-summary">
                   <span className="desktop-only">{result.summary}</span>
                   <span className="mobile-only">
-                    {
-                      result.summary
-                        .replace("[예시 모드] ", "")
-                        .split(" 세 단어가")[0]
-                    }
+                    {result.summary.split(" 세 단어가")[0]}
                   </span>
                 </p>
               )}
@@ -1310,15 +1576,43 @@ function Experience({ route }: { route: string }) {
                   </span>
                 ))}
               </div>
+              {mode === "view" && !!result.wordReasons?.length && (
+                <div className="word-reasons">
+                  <strong>단어별 연결 이유</strong>
+                  <ul>
+                    {result.wordReasons.map((r) => (
+                      <li key={r.word}>
+                        <span className="chip">{r.word}</span>
+                        <span>{r.reason}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <p className="ai-note">
-                {preview || result.aiMode === "mock"
-                  ? "예시 결과예요. 사실 여부와 실현 가능성은 직접 확인해 주세요."
-                  : "AI가 만든 초안이에요. 사실 여부와 실현 가능성은 직접 확인해 주세요."}
+                {result.aiMode === "mock" && !preview ? (
+                  <>
+                    AI 키가 연결되어 있지 않아요.{" "}
+                    <button className="text-link" onClick={() => setOverlay("aiKey")}>
+                      AI 키 설정
+                    </button>
+                  </>
+                ) : (
+                  "AI가 만든 초안이에요. 사실 여부와 실현 가능성은 직접 확인해 주세요."
+                )}
               </p>
             </div>
             <hr className="strong-line" />
             <div className="result-sections">
-              {result.sections.map((s, i) => (
+              {result.sections.map((s, i) => {
+                const key = result.keys?.[i];
+                // 이 칸을 보고 있거나 고치는 팀원
+                const watchers = Object.entries(presence).filter(
+                  ([, p]) => p.itemKey === key && p.state !== "IDLE",
+                );
+                // 읽기 모드에서 보여 줄 팀원 커서 (서버가 보내 준 글자 위치 그대로)
+                const editorCursor = watchers.find(([, p]) => p.state === "EDITING" && typeof p.cursor === "number");
+                return (
                 <section
                   className={`result-section ${i === 4 ? "reason" : ""} ${i === 2 && result.refined ? "refined" : ""}`}
                   key={s.title}
@@ -1329,6 +1623,13 @@ function Experience({ route }: { route: string }) {
                       <span className="refined-tag">보완됨</span>
                     )}
                   </Numbered>
+                  {watchers.length > 0 && (
+                    <p className="presence-editing">
+                      {watchers
+                        .map(([, p]) => `${p.name}님이 ${p.state === "EDITING" ? "고치는 중" : "보는 중"}`)
+                        .join(" · ")}
+                    </p>
+                  )}
                   {mode === "edit" ? (
                     <textarea
                       aria-label={s.title}
@@ -1337,27 +1638,54 @@ function Experience({ route }: { route: string }) {
                         3,
                         edit.sections[i].body.split("\n").length + 1,
                       )}
-                      onChange={(e) =>
+                      onFocus={() => key && sendPresence({ resultId: result.resultId!, itemKey: key, state: "EDITING" })}
+                      onBlur={() => key && sendPresence({ resultId: result.resultId!, itemKey: key, state: "IDLE" })}
+                      onSelect={(e) => {
+                        if (!key) return;
+                        const cursor = (e.target as HTMLTextAreaElement).selectionStart;
+                        sendPresence({ resultId: result.resultId!, itemKey: key, state: "EDITING", cursor });
+                      }}
+                      onChange={(e) => {
+                        const body = e.target.value;
                         setEdit({
                           ...edit,
                           sections: edit.sections.map((s, n) =>
-                            n === i ? { ...s, body: e.target.value } : s,
+                            n === i ? { ...s, body } : s,
                           ),
-                        })
-                      }
+                        });
+                        if (key) {
+                          const cursor = e.target.selectionStart;
+                          sendPresence({ resultId: result.resultId!, itemKey: key, state: "EDITING", cursor });
+                        }
+                      }}
                     />
                   ) : (
                     <div className="section-body">
-                      {s.body.split("\n").map((line, n) => (
-                        <p key={n}>{line}</p>
-                      ))}
+                      {editorCursor
+                        ? renderWithCursor(s.body, editorCursor[1].cursor!, editorCursor[1].name)
+                        : s.body.split("\n").map((line, n) => (
+                            <p key={n}>{line}</p>
+                          ))}
                       {i === 2 && result.refined && (
                         <p className="refinement">{result.refined}</p>
                       )}
                     </div>
                   )}
                 </section>
-              ))}
+                );
+              })}
+              {mode === "view" && !!result.improvementQuestions?.length && (
+                <section className="result-section questions">
+                  <Numbered n={String(result.sections.length + 1).padStart(2, "0")}>더 생각해 볼 질문</Numbered>
+                  <div className="section-body">
+                    <ul className="question-list">
+                      {result.improvementQuestions.map((q, i) => (
+                        <li key={i}>{q}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </section>
+              )}
             </div>
             <div className="document-actions">
               {mode === "view" ? (
@@ -1368,7 +1696,8 @@ function Experience({ route }: { route: string }) {
                         updateSession({
                           ...session,
                           category: result.category,
-                          categoryId: catIds[result.category],
+                          // 결과물이 속한 분야 번호를 그대로 쓴다 (목록에 없어도 정확함)
+                          categoryId: result.categoryId ?? catIds[result.category],
                           words: [],
                           drawId: undefined,
                           drawWords: undefined,
@@ -1601,7 +1930,6 @@ function Experience({ route }: { route: string }) {
                 <p className="idea-description">{idea.summary}</p>
                 <p className="muted caption">
                   AI가 만든 초안이에요. 사실 여부와 실현 가능성은 직접 확인해 주세요.
-                  {idea.aiMode === "mock" && " (예시 모드: AI 키가 없어 예시로 만든 결과)"}
                 </p>
                 <div className="idea-actions">
                   <Button onClick={generate} disabled={working}>
@@ -1675,7 +2003,7 @@ function Experience({ route }: { route: string }) {
             />
           </label>
           <div className="history-filters">
-            {["전체", ...categories].map((c) => (
+            {["전체", ...categoryNames].map((c) => (
               <button
                 className={filter === c ? "selected" : ""}
                 aria-pressed={filter === c}
@@ -1695,7 +2023,9 @@ function Experience({ route }: { route: string }) {
                   {search || filter !== "전체" ? "검색 결과가 없어요." : "아직 저장된 아이디어가 없어요."}
                 </div>
               ) : (
-                historyItems.map((h) => (
+                historyItems.map((h) => {
+                  const members = historyMembers(h);
+                  return (
                   <button
                     key={h.type + h.id}
                     className="history-item"
@@ -1713,9 +2043,16 @@ function Experience({ route }: { route: string }) {
                       {h.categoryName} · {h.teamSession ? "팀" : "개인"} · {h.type === "IDEA" ? "보관 아이디어 · " : ""}
                       {dateLabel(h.at)}
                     </span>
+                    {members && (
+                      <span className="history-members" title={members.title}>
+                        <Icon name="users" />
+                        {members.shown}
+                      </span>
+                    )}
                     <span className="history-words">{h.words.join(" · ")}</span>
                   </button>
-                ))
+                  );
+                })
               )}
             </div>
           ) : (
@@ -1825,11 +2162,11 @@ function Experience({ route }: { route: string }) {
           {(preview || !session.members) && (
           <>
           <div className="member-row">
-            <span className="avatar">김</span>
+            <span className="avatar">{preview ? "김" : (shownUser || "게스트").slice(0, 1)}</span>
             <div>
               <strong>
                 <span className="presence-dot on" aria-hidden="true" />
-                김방장 {preview !== "21" && "(나)"}
+                {preview ? "김방장" : shownUser || "게스트"} {preview !== "21" && "(나)"}
               </strong>
               <p>온라인 · {dateLabel(session.created).split(" ")[1]} 생성</p>
             </div>
@@ -1943,10 +2280,22 @@ function Experience({ route }: { route: string }) {
         <AiKeyModal
           state={aiKey}
           hasKey={hasGeminiKey}
+          required={needKey}
           onClose={closeOverlay}
           onChange={setHasGeminiKey}
           onState={setAiKey}
           notify={notify}
+        />
+      )}
+      {overlay === "category" && (
+        <CategoryModal
+          editing={editingCategory}
+          onClose={() => {
+            setOverlay(null);
+            setEditingCategory(null);
+          }}
+          onSaved={saveCategory}
+          onDelete={removeCategory}
         />
       )}
       {overlay === "save" && (
@@ -1986,9 +2335,161 @@ function Experience({ route }: { route: string }) {
     </div>
   );
 }
+/** 나만의 카테고리 만들기·수정 창 (이름 + 하위 카테고리 3개) */
+function CategoryModal({
+  editing,
+  onClose,
+  onSaved,
+  onDelete,
+}: {
+  /** null이면 새로 만들기, 있으면 그 카테고리 수정 */
+  editing: api.CategoryDto | null;
+  onClose: () => void;
+  onSaved: (c: api.CategoryDetail, isEdit: boolean) => void;
+  onDelete: (c: api.CategoryDto) => void;
+}) {
+  const [name, setName] = useState(editing?.name ?? "");
+  const [roots, setRoots] = useState<string[]>(["", "", ""]);
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const [loading, setLoading] = useState(!!editing);
+  const [deleting, setDeleting] = useState(false);
+  // 수정할 때 하위 카테고리는 목록에 없어서 따로 읽어 온다
+  useEffect(() => {
+    if (!editing) return;
+    api
+      .categoryRoots(editing.id)
+      .then((t) => setRoots(t.groups.map((g) => g.text)))
+      .catch((e) => setError(errorText(e)))
+      .finally(() => setLoading(false));
+  }, [editing]);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    const trimmedName = name.trim();
+    const trimmedRoots = roots.map((r) => r.trim());
+    if (!trimmedName) {
+      setError("카테고리 이름을 입력해 주세요.");
+      return;
+    }
+    if (trimmedName.length > 20) {
+      setError("카테고리 이름은 20자까지 입력할 수 있어요.");
+      return;
+    }
+    if (trimmedRoots.some((r) => !r)) {
+      setError("하위 카테고리 3개를 모두 입력해 주세요.");
+      return;
+    }
+    if (trimmedRoots.some((r) => r.length > 20)) {
+      setError("하위 카테고리 이름은 20자까지 입력할 수 있어요.");
+      return;
+    }
+    if (new Set(trimmedRoots.map((r) => r.replace(/\s+/g, "").toLowerCase())).size !== 3) {
+      setError("하위 카테고리 이름이 서로 겹치지 않게 써 주세요.");
+      return;
+    }
+    setPending(true);
+    try {
+      const c = editing
+        ? await api.updateCategory(editing.id, trimmedName, trimmedRoots)
+        : await api.createCategory(trimmedName, trimmedRoots);
+      onSaved(c, !!editing);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <Modal
+      label={editing ? "카테고리 수정" : "카테고리 만들기"}
+      onClose={onClose}
+      className="auth-modal category-modal"
+    >
+      <Close onClick={onClose} />
+      <h1>{deleting ? "카테고리 삭제" : editing ? "카테고리 수정" : "카테고리 만들기"}</h1>
+      {deleting ? (
+        <>
+          <p className="auth-description">
+            '{editing?.name}' 카테고리를 지울까요? 목록에서만 사라지고, 이미 만든 아이디어와
+            결과물은 그대로 남아요.
+          </p>
+          <div className="category-confirm">
+            <Button type="button" onClick={() => setDeleting(false)} disabled={pending}>
+              취소
+            </Button>
+            <Button
+              variant="dark"
+              type="button"
+              disabled={pending}
+              onClick={() => editing && onDelete(editing)}
+            >
+              {pending ? "지우는 중…" : "삭제"}
+            </Button>
+          </div>
+        </>
+      ) : (
+      <>
+      <p className="auth-description">
+        {editing
+          ? "이름과 하위 카테고리 3개를 고쳐 주세요."
+          : "나만의 분야를 만들고, 그 안에 하위 카테고리 3개를 정해 주세요."}
+      </p>
+      <form onSubmit={submit} noValidate>
+        <label>
+          카테고리 이름
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="예: 반려동물 돌봄"
+            maxLength={20}
+            required
+            autoComplete="off"
+          />
+        </label>
+        {[0, 1, 2].map((i) => (
+          <label key={i}>
+            하위 카테고리 {i + 1}
+            <input
+              value={roots[i] ?? ""}
+              onChange={(e) =>
+                setRoots((prev) => prev.map((r, n) => (n === i ? e.target.value : r)))
+              }
+              placeholder={["예: 사료", "예: 산책", "예: 병원"][i]}
+              maxLength={20}
+              required
+              autoComplete="off"
+            />
+          </label>
+        ))}
+        {error && (
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+        )}
+        <Button variant="primary" className="large full" type="submit" disabled={pending || loading}>
+          {pending ? "저장하는 중…" : loading ? "불러오는 중…" : editing ? "수정하기" : "만들기"}
+        </Button>
+        {editing && (
+          <Button
+            className="large full"
+            type="button"
+            disabled={pending}
+            onClick={() => setDeleting(true)}
+          >
+            이 카테고리 삭제
+          </Button>
+        )}
+      </form>
+      </>
+      )}
+    </Modal>
+  );
+}
 function AiKeyModal({
   state,
   hasKey,
+  required,
   onClose,
   onChange,
   onState,
@@ -1996,6 +2497,8 @@ function AiKeyModal({
 }: {
   state: AiKeyState;
   hasKey: boolean;
+  /** 키가 없으면 서비스를 쓸 수 없으므로 창을 닫을 수 없다 */
+  required: boolean;
   onClose: () => void;
   onChange: (saved: boolean) => void;
   onState: (s: AiKeyState) => void;
@@ -2102,7 +2605,7 @@ function AiKeyModal({
     } else {
       onState({ state: "unset" });
       api.writeAiCheck(null);
-      notify("예시 모드로 계속돼요. 서버에 AI 키가 설정되어 있지 않아요.");
+      notify("AI 키가 연결되어 있지 않아요. 키를 입력해 주세요.");
     }
   }
 
@@ -2120,12 +2623,22 @@ function AiKeyModal({
   }
 
   return (
-    <Modal label="Gemini API 키 설정" onClose={onClose} className="auth-modal ai-key-modal">
-      <Close onClick={onClose} />
+    <Modal
+      label="Gemini API 키 설정"
+      onClose={onClose}
+      className="auth-modal ai-key-modal"
+      dismissible={!required}
+    >
+      {!required && <Close onClick={onClose} />}
       <h1>AI 키 설정</h1>
       <p className="auth-description">
         입력한 본인의 Gemini API 키로만 AI를 호출해요. 키는 이 브라우저에만 저장되며 서버에 보관되지 않아요.
       </p>
+      {required && (
+        <p className="ai-key-required" role="status">
+          AI를 쓰려면 Gemini API 키가 필요해요. 키를 입력하면 바로 시작할 수 있어요.
+        </p>
+      )}
       <p className={`success-note ${state.state === "failed" ? "failed-note" : ""}`} role="status">
         현재 상태: {aiKeyLabel(state)}
         {state.state === "ok" && model && ` · ${model}`}
@@ -2178,9 +2691,11 @@ function AiKeyModal({
             <Button className="large full" type="button" onClick={recheck} disabled={checking}>
               {checking ? "확인하는 중…" : "연결 확인"}
             </Button>
-            <Button className="large full" type="button" onClick={remove}>
-              키 삭제
-            </Button>
+            {!required && (
+              <Button className="large full" type="button" onClick={remove}>
+                키 삭제
+              </Button>
+            )}
           </>
         )}
       </form>

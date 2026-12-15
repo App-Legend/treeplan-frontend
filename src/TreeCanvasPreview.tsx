@@ -29,6 +29,8 @@ export default function TreeCanvasPreview({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [tool, setTool] = useState<"hand" | "pointer">("hand");
   const [extras, setExtras] = useState<Extra[]>([]);
+  /** 가지마다 뻗기를 쓴 횟수 (실제 화면·서버와 같은 기준, 가지마다 최대 10번) */
+  const [expandCounts, setExpandCounts] = useState<Record<number, number>>({ 0: 1, 1: 1, 2: 1 });
   const [busy, setBusy] = useState<string | null>(null);
   const [space, setSpace] = useState(false);
   const area = useRef<HTMLDivElement>(null);
@@ -49,6 +51,7 @@ export default function TreeCanvasPreview({
     if (timer.current) clearTimeout(timer.current);
     setBusy(null);
     setExtras([]);
+    setExpandCounts({ 0: 1, 1: 1, 2: 1 });
     setPan({ x: 0, y: 0 });
   }, [session.category, session.reroll]);
   useEffect(
@@ -133,12 +136,9 @@ export default function TreeCanvasPreview({
       notify("이미 펼친 가지예요. 아래의 새 단어를 눌러 더 뻗어 보세요.");
       return;
     }
-    const count =
-      3 +
-      (session.expanded && branch === 0 ? 2 : 0) +
-      extras.filter((e) => e.branch === branch).length;
-    if (count >= 20) {
-      notify("이 가지는 최대 20개까지 뻗을 수 있어요.");
+    const count = expandCounts[branch] ?? 1;
+    if (count >= 10) {
+      notify("이 가지는 최대 10번까지 뻗을 수 있어요.");
       return;
     }
     setBusy(word);
@@ -211,7 +211,7 @@ export default function TreeCanvasPreview({
       const used = [...currentWords, ...extras.map((e) => e.word)];
       const picks = pool
         .filter((w) => !used.includes(w))
-        .slice(0, Math.min(2, 20 - count));
+        .slice(0, 2);
       if (!picks.length) {
         notify("이 가지에서 더 뻗을 단어가 없어요.");
         return;
@@ -230,6 +230,7 @@ export default function TreeCanvasPreview({
           branch,
         })),
       ]);
+      setExpandCounts((c) => ({ ...c, [branch]: count + 1 }));
     }, 450);
   }
   function down(e: ReactPointerEvent) {
@@ -312,7 +313,7 @@ export default function TreeCanvasPreview({
           {session.category && (
             <>
               <span className="desktop-only muted">
-                {session.category} · 고정 가지 2 + 랜덤 가지 1
+                {session.category} · 하위 카테고리 3개
               </span>
               <span className="mobile-only muted mono">
                 {Math.round(zoom * 100)}%
@@ -322,8 +323,8 @@ export default function TreeCanvasPreview({
         </div>
         {session.category && (
           <p className="legend desktop-only">
-            <span className="mono">5 / 20</span> = 이 가지에서 뻗은 단어 수 /
-            최대 20개
+            <span className="mono">1 / 10회</span> = 이 가지에서 뻗기를 쓴 횟수 /
+            최대 10회
           </p>
         )}
       </div>
@@ -385,8 +386,8 @@ export default function TreeCanvasPreview({
           </span>
           <h3>위에서 분야를 먼저 골라 주세요</h3>
           <p>
-            분야마다 가지 3개(고정 2 + 랜덤 1)가 만들어지고,
-            <br />각 가지에서 단어를 최대 20개까지 뻗을 수 있어요.
+            분야마다 하위 카테고리 3개가 만들어지고,
+            <br />가지마다 최대 10번까지, 한 번에 단어 3개씩 뻗을 수 있어요.
           </p>
         </div>
       ) : (
@@ -454,12 +455,8 @@ export default function TreeCanvasPreview({
               <span className="branch-number">{b.no}</span>
               <strong>{branchNames[session.category!][i]}</strong>
               <span className="mono">
-                {3 +
-                  (session.expanded && i === 0 ? 2 : 0) +
-                  extras.filter((e) => e.branch === i).length}{" "}
-                / 20
+                {expandCounts[i] ?? 1} / 10회
               </span>
-              {b.random && <span className="random-tag">랜덤</span>}
             </div>
           ))}
           {nodes.map((n) => (

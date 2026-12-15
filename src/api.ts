@@ -15,6 +15,8 @@ export class ApiError extends Error {
     public status: number,
     public code: string,
     message: string,
+    /** 서버가 함께 준 추가 정보 (예: 충돌 때의 최신 내용) */
+    public data?: unknown,
   ) {
     super(message);
   }
@@ -131,6 +133,7 @@ async function raw(
         (unreachable
           ? "서버에 연결하지 못했어요. 백엔드가 실행 중인지 확인해 주세요."
           : "요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요."),
+      data?.data,
     );
   }
   return data;
@@ -199,6 +202,16 @@ export const deleteGeminiKey = () => localStorage.removeItem(GEMINI_KEY);
 /** AI 키가 Gemini에 의해 거절됐는지 (저장된 키가 잘못된 경우) */
 export const isInvalidAiKey = (e: unknown) => e instanceof ApiError && e.code === "INVALID_AI_KEY";
 
+/** 키가 아예 없어서 AI 기능이 막힌 경우. 키가 틀린 게 아니라 없는 것이라 키 상태는 그대로 둔다 */
+export const isAiKeyRequired = (e: unknown) => e instanceof ApiError && e.code === "AI_KEY_REQUIRED";
+
+/** 팀원이 먼저 고쳐서 저장할 수 없는 경우 (409). 서버가 최신 내용을 함께 준다 */
+export const isStaleVersion = (e: unknown) => e instanceof ApiError && e.code === "STALE_VERSION";
+/** STALE_VERSION 오류에 붙어 온 최신 결과물 */
+export type StaleVersionData = { staleItems?: string[]; current?: Result };
+export const staleVersionData = (e: unknown): StaleVersionData | null =>
+  e instanceof ApiError && e.data ? (e.data as StaleVersionData) : null;
+
 /** 마지막으로 확인한 AI 키 상태(키 값은 저장하지 않습니다) */
 export type AiCheckRecord = { state: "ok" | "failed"; mode?: string; source?: string };
 export function readAiCheck(): AiCheckRecord | null {
@@ -243,7 +256,9 @@ export function logout() {
 const guestToken = () => (auth?.user.guest ? auth.accessToken : undefined);
 
 // ---------- 타입 ----------
-export type CategoryDto = { id: number; name: string; slug: string };
+export type CategoryDto = { id: number; name: string; slug: string; custom?: boolean };
+/** POST/PATCH /categories 응답. roots는 하위 카테고리 3개 */
+export type CategoryDetail = { id: number; name: string; slug: string; custom: boolean; roots: { id: number; text: string }[] };
 export type WordDto = { id: number; text: string; children: WordDto[] };
 /** wordCount: 뻗은 단어 수, expandCount: 뻗은 횟수, remaining: 더 뻗을 수 있는 횟수 */
 export type WordGroup = { id: number; text: string; wordCount: number; expandCount: number; remaining: number; children: WordDto[] };
@@ -298,6 +313,10 @@ export type Result = {
   loginPrompt: string | null;
   /** 항목별 수정 횟수. 화면이 마지막으로 본 값(기준 버전) */
   itemVersions?: Record<string, number>;
+  /** 단어별 연결 이유. 예전에 만든 결과물은 비어 있을 수 있다 */
+  wordReasons?: { word: string; reason: string }[];
+  /** 아이디어를 더 발전시키는 개선 질문. 없으면 화면에서 숨긴다 */
+  improvementQuestions?: string[];
 };
 export type HistoryItem = {
   type: "RESULT" | "IDEA";
@@ -313,10 +332,22 @@ export type HistoryItem = {
   at: string;
   resultId: number | null;
   canDelete: boolean;
+  /** 그 세션에 함께 있던 참여자 (입장 순). 팀이 아니면 한 명뿐이다 */
+  members?: { userId: number; name: string; role: "OWNER" | "MEMBER" }[];
 };
 
 // ---------- 화면별 요청 ----------
 export const categories = () => call<CategoryDto[]>("GET", "/categories");
+/** 나만의 카테고리 만들기. 로그인한 사용자만 (게스트는 403 LOGIN_REQUIRED) */
+export const createCategory = (name: string, roots: string[]) =>
+  call<CategoryDetail>("POST", "/categories", { name, roots });
+/** 만든 카테고리 수정. 하위 카테고리 이름도 같이 바뀐다 */
+export const updateCategory = (id: number, name: string, roots: string[]) =>
+  call<CategoryDetail>("PATCH", `/categories/${id}`, { name, roots });
+/** 만든 카테고리 삭제. 목록에서만 숨겨지고 이전 아이디어·결과물은 그대로 남는다 */
+export const deleteCategory = (id: number) => call<void>("DELETE", `/categories/${id}`);
+/** 카테고리의 하위 카테고리 3개만 읽는다 (수정 화면용. 세션 없이 불러온다) */
+export const categoryRoots = (id: number) => call<WordTree>("GET", `/categories/${id}/words`);
 export const wordTree = (categoryId: number, sessionId: number) =>
   call<WordTree>("GET", `/categories/${categoryId}/words?sessionId=${sessionId}`);
 /** keepPinned가 true면 서버에 저장된 팀 공용 고정 단어를 남기고 나머지만 지운다 */
@@ -340,8 +371,18 @@ export const draw = (sessionId: number, categoryId: number, fixedWords: string[]
   call<Draw>("POST", `/sessions/${sessionId}/draws`, { categoryIds: [categoryId], fixedWords });
 export const generateIdea = (drawId: number) => call<Idea>("POST", `/draws/${drawId}/idea`, undefined, true);
 export const createResult = (ideaId: number) => call<Result>("POST", `/ideas/${ideaId}/result`, undefined, true);
-export const getResult = (id: number) => call<Result>("GET", `/results/${id}`);
-export const updateResult = (id: number, items: Record<string, string>) => call<Result>("PATCH", `/results/${id}`, { items });
+// 결과를 읽고 고칠 때도 저장된 키를 헤더로 보내야 서버가 'mock'이 아닌 실제 사용 방식으로 aiMode를 계산한다
+export const getResult = (id: number) => call<Result>("GET", `/results/${id}`, undefined, true);
+/**
+ * 결과물 항목을 고친다.
+ * baseVersions 는 화면이 마지막으로 본 항목별 수정 횟수다. 그 사이 팀원이 고친 항목이 있으면
+ * 서버가 409 STALE_VERSION 으로 거절하고 최신 내용을 함께 준다. 보내지 않으면 마지막 저장이 이긴다.
+ */
+export const updateResult = (
+  id: number,
+  items: Record<string, string>,
+  baseVersions?: Record<string, number>,
+) => call<Result>("PATCH", `/results/${id}`, { items, baseVersions }, true);
 export const regenerate = (id: number, feedback: string) =>
   call<Result>("POST", `/results/${id}/regenerate`, { feedback }, true);
 export const deleteResult = (id: number) => call<{ success: boolean }>("DELETE", `/results/${id}`);

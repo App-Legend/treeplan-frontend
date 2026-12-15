@@ -3,7 +3,8 @@ export const categories = [
   "프로그램 개발",
   "공모전 기획",
 ] as const;
-export type Category = (typeof categories)[number];
+/** 기본 3개 + 사용자가 직접 만든 카테고리(서버에서 온 이름이라 임의 문자열 허용) */
+export type Category = (typeof categories)[number] | (string & {});
 export type Plan = {
   id: string;
   title: string;
@@ -17,6 +18,8 @@ export type Plan = {
   resultId?: number;
   /* 서버 실행물이 속한 세션 */
   resultSessionId?: number;
+  /* 서버 실행물이 속한 분야 번호 */
+  categoryId?: number;
   keys?: string[];
   saved?: boolean;
   loginPrompt?: string | null;
@@ -25,6 +28,10 @@ export type Plan = {
   aiMode?: string;
   /* 항목별 수정 횟수(기준 버전). 충돌 감지와 실시간 반영에 쓴다 */
   versions?: Record<string, number>;
+  /* 단어별 연결 이유. 서버가 준 값만 있고 없으면 화면에서 숨긴다 */
+  wordReasons?: { word: string; reason: string }[];
+  /* 아이디어를 더 발전시키는 개선 질문 */
+  improvementQuestions?: string[];
 };
 export type Session = {
   category: Category | null;
@@ -163,13 +170,13 @@ export function makePlan(
       ? `${a} · ${b}을 연결하는 ${c} 서비스`
       : `${a} · ${b}로 만드는 ${c} 공모안`;
   const summary = food
-    ? `[예시 모드] '${a}'의 맛을 중심에 두고 '${b}'의 향으로 대비를 준 뒤, '${c}'를 식감과 단맛의 바탕으로 깐 한입 메뉴예요. 세 단어가 각각 다른 역할을 맡도록 구성했어요.`
-    : `[예시 모드] '${a}', '${b}', '${c}'를 연결한 ${program ? "서비스" : "기획"} 아이디어예요. 작은 실험부터 시작해 사용자 피드백으로 구체화해요.`;
+    ? `'${a}'의 맛을 중심에 두고 '${b}'의 향으로 대비를 준 뒤, '${c}'를 식감과 단맛의 바탕으로 깐 한입 메뉴예요. 세 단어가 각각 다른 역할을 맡도록 구성했어요.`
+    : `'${a}', '${b}', '${c}'를 연결한 ${program ? "서비스" : "기획"} 아이디어예요. 작은 실험부터 시작해 사용자 피드백으로 구체화해요.`;
   const sections = food
     ? [
         {
           title: "콘셉트",
-          body: `[예시] 구운 ${c} 위에 ${a} 페이스트와 ${b} 반죽을 올려 한 손으로 집어 먹는 한입 간식`,
+          body: `구운 ${c} 위에 ${a} 페이스트와 ${b} 반죽을 올려 한 손으로 집어 먹는 한입 간식`,
         },
         {
           title: "재료와 분량",
@@ -225,6 +232,16 @@ export const samplePlan = makePlan(
   ["흑임자", "쑥", "고구마"],
   "sample-food",
 );
+// 프리뷰용 예시. 실제 서버 값은 API 응답에서 온다
+samplePlan.wordReasons = [
+  { word: "흑임자", reason: "식감과 깊은 맛을 만드는 중심 재료예요." },
+  { word: "쑥", reason: "고소한 향으로 다른 재료와 대비를 만들어요." },
+  { word: "고구마", reason: "단맛과 식감을 더해 한 입의 완성도를 높여요." },
+];
+samplePlan.improvementQuestions = [
+  "쑥 향을 더 살아 있게 살리려면 어떤 조리법이 좋을까요?",
+  "직접 만들어 먹는 사람과 친구에게 주는 사람, 둘 중 누구에게 맞출까요?",
+];
 const examples: [Category, string[], string, string][] = [
   [
     "프로그램 개발",

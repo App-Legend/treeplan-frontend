@@ -2815,7 +2815,11 @@ button:not(:disabled):hover {
     display: flex;
     flex-direction: column;
     min-height: 0;
-    overflow: hidden;
+    /* 사이드바 전체가 스크롤되게 한다 (히스토리가 잘리지 않도록) */
+    overflow-y: auto;
+    overflow-x: hidden;
+    /* 스크롤바를 얇게 해서 좁은 사이드바를 안쪽에 붙인다 */
+    scrollbar-width: thin;
   }
   .side-profile {
     display: flex;
@@ -2858,8 +2862,8 @@ button:not(:disabled):hover {
     display: flex;
     flex-direction: column;
     gap: 16px;
-    max-height: 45dvh;
-    overflow-y: auto;
+    /* 사이드바 전체가 스크롤되므로 카테고리만 따로 스크롤시키지 않는다 (스크롤바가 두 개 생기지 않도록) */
+    flex: none;
     padding: 2px;
   }
   .category-card {
@@ -2979,7 +2983,8 @@ button:not(:disabled):hover {
     flex-direction: column;
     gap: 16px;
     min-height: 0;
-    overflow: hidden;
+    /* 사이드바 전체가 스크롤되므로 여기서는 자르지 않는다 */
+    overflow: visible;
   }
   .side-history li {
     display: flex;

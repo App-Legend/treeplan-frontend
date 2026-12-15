@@ -401,3 +401,44 @@ Safari/Firefox 및 실제 휴대기기에서 별도로 검사하지 않았습니
 
 - **브라우저에서 실제로 스크롤되는지 확인하지 못했습니다.** 창 높이를 600 / 700 / 900px로 줄여가며 히스토리 6개가 모두 보이는지, 넘칠 때 사이드바 내부에서 스크롤되는지 수동 확인이 필요합니다.
 - 카테고리를 여러 개(10개 한도까지) 만들었을 때 사이드바 전체가 길어지는 동작도 수동 확인이 필요합니다.
+
+## 사이드바 스크롤바 숨김 + AI 키 발급 링크 안내 (2026-12-15)
+
+### 1. 사이드바 스크롤바 숨김
+
+**원인**: 데스크톱 사이드바를 전체 스크롤로 바꾼 뒤 `scrollbar-width: thin`을 적용했더니, 스크롤바가 차지하는 폭만큼 좌측 텍스트가 밀려 정렬이 어긋났습니다.
+
+**변경** (`src/styles.css`, 데스크톱 미디어 블록):
+
+- `.session-side`: `scrollbar-width: thin` → `none`, `-ms-overflow-style: none` 추가 (Firefox / 구형 Edge)
+- `.session-side::-webkit-scrollbar { display: none; }` 추가 (Chrome / Safari)
+
+**판단한 부분**
+
+- `overflow-y: auto`는 그대로 두었습니다. 스크롤 **기능**은 유지하되 **표시**만 숨깁니다.
+- 모바일에는 영향이 없습니다. `.session-side`가 `desktop-only`라 모바일에서는 렌더링되지 않습니다.
+
+### 2. AI 키 발급 링크 안내문 추가
+
+**변경** (`src/App.tsx`, AI 키 설정 모달의 `auth-description` 바로 아래):
+
+- `Gemini API Key 발급 링크` (윗줄, 일반 텍스트)
+- `<api key 발급 링크>` (아랫줄, `<a>` 하이퍼링크)
+
+**의도**: 발급 페이지 주소는 사용자가 직접 `href`에 넣으려고 하므로, 지금은 `href=""` 빈 값과 표시 텍스트만 넣어 두었습니다. `target="_blank" rel="noreferrer"`는 이미 지정해 두었으니 주소만 채워 넣으면 됩니다.
+
+**추가한 스타일** (`src/styles.css`):
+
+- `.ai-key-guide`: 세로 배치 + 가운데 정렬, 13px / `--secondary`
+- `.ai-key-guide-link`: `--accent` 색 + 밑줄, 긴 주소가 넘치지 않도록 `word-break: break-all`
+
+### CLI 검증
+
+- `npx tsc -b` 통과.
+- `VITE_BASE=/team2/ VITE_API_BASE=/team2/api npx vite build` 통과.
+- `git diff --check` 통과.
+
+### 실행하지 못한 것
+
+- **브라우저에서 스크롤바가 안 보이는지 직접 확인하지 못했습니다.** 창 높이를 600 / 700 / 900px로 줄여 사이드바를 스크롤했을 때, 스크롤바가 표시되지 않고 텍스트 밀림이 없는지 수동 확인이 필요합니다.
+- **AI 키 발급 링크를 눌러 실제로 이동하는지 확인하지 못했습니다.** `href`가 빈 값인 상태라 현재는 아무 동작도 하지 않습니다.

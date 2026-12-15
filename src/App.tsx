@@ -2634,6 +2634,13 @@ function AiKeyModal({
       <p className="auth-description">
         입력한 본인의 Gemini API 키로만 AI를 호출해요. 키는 이 브라우저에만 저장되며 서버에 보관되지 않아요.
       </p>
+      <p className="ai-key-guide">
+        Gemini API Key 발급 링크
+        {/* 발급 페이지 주소는 href에 직접 입력 */}
+        <a className="ai-key-guide-link" href="" target="_blank" rel="noreferrer">
+          &lt;api key 발급 링크&gt;
+        </a>
+      </p>
       {required && (
         <p className="ai-key-required" role="status">
           AI를 쓰려면 Gemini API 키가 필요해요. 키를 입력하면 바로 시작할 수 있어요.

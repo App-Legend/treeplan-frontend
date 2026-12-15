@@ -994,6 +994,22 @@ button:not(:disabled):hover {
   text-align: center;
   color: var(--secondary);
 }
+/* 발급 링크 안내 (2줄: 제목 + 링크) */
+.ai-key-guide {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--secondary);
+}
+.ai-key-guide-link {
+  color: var(--accent);
+  text-decoration: underline;
+  word-break: break-all;
+}
 .idea-modal {
   background: #0007;
 }
@@ -2818,8 +2834,12 @@ button:not(:disabled):hover {
     /* 사이드바 전체가 스크롤되게 한다 (히스토리가 잘리지 않도록) */
     overflow-y: auto;
     overflow-x: hidden;
-    /* 스크롤바를 얇게 해서 좁은 사이드바를 안쪽에 붙인다 */
-    scrollbar-width: thin;
+    /* 스크롤은 되지만 스크롤바는 숨긴다 (스크롤바 폭 때문에 글자가 밀리지 않도록) */
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .session-side::-webkit-scrollbar {
+    display: none;
   }
   .side-profile {
     display: flex;

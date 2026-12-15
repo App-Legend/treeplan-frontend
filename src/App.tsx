@@ -31,6 +31,7 @@ type Overlay =
   | "save"
   | "treeReset"
   | "aiKey"
+  | "category"
   | null;
 const go = (path: string) => {
   location.hash = path;
@@ -72,6 +73,7 @@ function toPlan(r: api.Result): Plan {
     resultSessionId: r.sessionId,
     title: r.title,
     category: r.categoryName as Category,
+    categoryId: r.categoryId,
     words: r.words,
     summary: r.ideaSummary,
     sections: r.items.map((i) => ({ title: i.label, body: i.content })),
@@ -207,6 +209,12 @@ function Experience({ route }: { route: string }) {
   const staleRef = useRef(false);
   const [returnAfterLogin, setReturnAfterLogin] = useState(false);
   const [catIds, setCatIds] = useState<Record<string, number>>({});
+  /** 서버 카테고리 전체 목록. custom=true인 것이 내가 만든 것 (로그인 시에만 옴) */
+  const [catList, setCatList] = useState<api.CategoryDto[]>([]);
+  /** 카테고리 창이 수정 모드인지 (null이면 새로 만들기) */
+  const [editingCategory, setEditingCategory] = useState<api.CategoryDto | null>(null);
+  /** 화면에 보여줄 분야 이름 목록. 서버 목록을 쓰고, 못 받아오면 기본 3개만 보인다 */
+  const categoryNames = catList.length ? catList.map((c) => c.name) : categories;
   const [idea, setIdea] = useState<IdeaView | null>(null);
   const [serverResult, setServerResult] = useState<Plan | null>(null);
   const [resultLoading, setResultLoading] = useState(false);
@@ -377,13 +385,26 @@ function Experience({ route }: { route: string }) {
   }, [page, resultId]);
   useEffect(() => {
     if (preview) return;
-    const off = api.onAuthChange((u) => setUser(u && !u.guest ? u.name : null));
+    // 로그인하면 내가 만든 카테고리가 목록에 새로 뜨므로 다시 불러온다
+    const off = api.onAuthChange((u) => {
+      setUser(u && !u.guest ? u.name : null);
+      api
+        .categories()
+        .then((cs) => {
+          setCatIds(Object.fromEntries(cs.map((c) => [c.name, c.id])));
+          setCatList(cs);
+        })
+        .catch(() => {});
+    });
     // 서버가 아직 안 떠 있으면 카테고리 목록을 3초마다 다시 받아 온다
     let retry: ReturnType<typeof setTimeout> | undefined;
     const loadCategories = () =>
       api
         .categories()
-        .then((cs) => setCatIds(Object.fromEntries(cs.map((c) => [c.name, c.id]))))
+        .then((cs) => {
+          setCatIds(Object.fromEntries(cs.map((c) => [c.name, c.id])));
+          setCatList(cs);
+        })
         .catch(() => {
           retry = setTimeout(loadCategories, 3000);
         });
@@ -626,10 +647,68 @@ function Experience({ route }: { route: string }) {
       setCodeError(errorText(err));
     }
   }
+  /** 카테고리 목록을 다시 읽는다 (만들기·수정·삭제 뒤) */
+  async function reloadCategories() {
+    const cs = await api.categories();
+    setCatIds(Object.fromEntries(cs.map((c) => [c.name, c.id])));
+    setCatList(cs);
+    return cs;
+  }
+  function openCategoryCreate() {
+    setEditingCategory(null);
+    setOverlay("category");
+  }
+  function openCategoryEdit(c: api.CategoryDto) {
+    setEditingCategory(c);
+    setOverlay("category");
+  }
+  async function saveCategory(c: api.CategoryDetail, isEdit: boolean) {
+    const oldName = editingCategory?.name;
+    try {
+      await reloadCategories();
+      setOverlay(null);
+      setEditingCategory(null);
+      // 이름을 바꿨다면 지금 고른 분야도 새 이름으로 따라간다 (같은 분야라 고정 단어는 그대로 둔다)
+      if (oldName && session.category === oldName) {
+        updateSession({ ...session, category: c.name, categoryId: c.id });
+      }
+      notify(isEdit ? "카테고리를 고쳤어요." : "'" + c.name + "' 카테고리를 만들었어요.");
+    } catch (e) {
+      notify(errorText(e));
+    }
+  }
+  async function removeCategory(c: api.CategoryDto) {
+    try {
+      await api.deleteCategory(c.id);
+      const cs = await reloadCategories();
+      setOverlay(null);
+      setEditingCategory(null);
+      // 지운 분야를 고르고 있었다면 남아 있는 첫 분야로 옮긴다 (id는 방금 읽은 목록에서 바로 쓴다)
+      if (session.category === c.name) {
+        const next = cs[0];
+        if (next) {
+          updateSession({
+            ...session,
+            category: next.name,
+            categoryId: next.id,
+            words: [],
+            drawId: undefined,
+            drawWords: undefined,
+            expanded: false,
+            reroll: 0,
+          });
+        } else updateSession({ ...session, category: null, categoryId: undefined });
+      }
+      notify("카테고리를 지웠어요.");
+    } catch (e) {
+      notify(errorText(e));
+    }
+  }
   function changeCategory(category: Category) {
     updateSession({
       ...session,
       category,
+      // 목록을 아직 못 받았으면 번호 없이 고른다. TreeCanvas가 서버에서 찾아 채운다
       categoryId: catIds[category],
       words: [],
       drawId: undefined,
@@ -1188,24 +1267,51 @@ function Experience({ route }: { route: string }) {
               마음에 드는 단어 3개에 &apos;고정&apos;을 눌러 주세요.
             </p>
             <div className="category-cards">
-              {categories.map((c) => (
-                <button
+              {categoryNames.map((c) => {
+                const found = catList.find((x) => x.name === c);
+                return (
+                <div
                   key={c}
                   className={`category-card ${session.category === c ? "selected" : ""}`}
-                  aria-pressed={session.category === c}
-                  onClick={() => changeCategory(c)}
                 >
-                  <span className="category-art" aria-hidden="true">
-                    {session.category === c && (
-                      <img src={asset("check-white.svg")} alt="" />
-                    )}
+                  <button
+                    className="category-card-main"
+                    aria-pressed={session.category === c}
+                    onClick={() => changeCategory(c)}
+                  >
+                    <span className="category-art" aria-hidden="true">
+                      {session.category === c && (
+                        <img src={asset("check-white.svg")} alt="" />
+                      )}
+                    </span>
+                    <span className="category-text">
+                      <strong>{c}</strong>
+                      <small>{categoryHints[c] ?? "나만의 아이디어 분야"}</small>
+                    </span>
+                  </button>
+                  {found?.custom && (
+                    <button
+                      className="category-edit"
+                      aria-label={`${c} 카테고리 수정`}
+                      onClick={() => openCategoryEdit(found)}
+                    >
+                      수정
+                    </button>
+                  )}
+                </div>
+                );
+              })}
+              {user && !preview && (
+                <button className="category-add" onClick={openCategoryCreate}>
+                  <span className="category-add-icon" aria-hidden="true">
+                    <Icon name="plus" />
                   </span>
                   <span className="category-text">
-                    <strong>{c}</strong>
-                    <small>{categoryHints[c]}</small>
+                    <strong>카테고리 만들기</strong>
+                    <small>나만의 분야와 하위 3개를 정해요</small>
                   </span>
                 </button>
-              ))}
+              )}
             </div>
             <div className="side-history-head">
               <span>히스토리</span>
@@ -1267,7 +1373,7 @@ function Experience({ route }: { route: string }) {
           <div className="category-band">
             <Numbered n="01">어떤 아이디어를 만들까요?</Numbered>
             <div className="category-options">
-              {categories.map((c) => (
+              {categoryNames.map((c) => (
                 <Button
                   key={c}
                   variant={session.category === c ? "dark" : "secondary"}
@@ -1277,6 +1383,12 @@ function Experience({ route }: { route: string }) {
                   {c}
                 </Button>
               ))}
+              {user && !preview && (
+                <Button variant="secondary" onClick={openCategoryCreate}>
+                  <Icon name="plus" />
+                  카테고리 만들기
+                </Button>
+              )}
             </div>
             <p className="category-help">
               {session.category
@@ -1557,7 +1669,8 @@ function Experience({ route }: { route: string }) {
                         updateSession({
                           ...session,
                           category: result.category,
-                          categoryId: catIds[result.category],
+                          // 결과물이 속한 분야 번호를 그대로 쓴다 (목록에 없어도 정확함)
+                          categoryId: result.categoryId ?? catIds[result.category],
                           words: [],
                           drawId: undefined,
                           drawWords: undefined,
@@ -1863,7 +1976,7 @@ function Experience({ route }: { route: string }) {
             />
           </label>
           <div className="history-filters">
-            {["전체", ...categories].map((c) => (
+            {["전체", ...categoryNames].map((c) => (
               <button
                 className={filter === c ? "selected" : ""}
                 aria-pressed={filter === c}
@@ -2147,6 +2260,17 @@ function Experience({ route }: { route: string }) {
           notify={notify}
         />
       )}
+      {overlay === "category" && (
+        <CategoryModal
+          editing={editingCategory}
+          onClose={() => {
+            setOverlay(null);
+            setEditingCategory(null);
+          }}
+          onSaved={saveCategory}
+          onDelete={removeCategory}
+        />
+      )}
       {overlay === "save" && (
         <Modal label="로그인 안내" onClose={closeOverlay} className="confirm-modal">
           <h2>로그인하고 저장할까요?</h2>
@@ -2182,6 +2306,157 @@ function Experience({ route }: { route: string }) {
         </div>
       )}
     </div>
+  );
+}
+/** 나만의 카테고리 만들기·수정 창 (이름 + 하위 카테고리 3개) */
+function CategoryModal({
+  editing,
+  onClose,
+  onSaved,
+  onDelete,
+}: {
+  /** null이면 새로 만들기, 있으면 그 카테고리 수정 */
+  editing: api.CategoryDto | null;
+  onClose: () => void;
+  onSaved: (c: api.CategoryDetail, isEdit: boolean) => void;
+  onDelete: (c: api.CategoryDto) => void;
+}) {
+  const [name, setName] = useState(editing?.name ?? "");
+  const [roots, setRoots] = useState<string[]>(["", "", ""]);
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const [loading, setLoading] = useState(!!editing);
+  const [deleting, setDeleting] = useState(false);
+  // 수정할 때 하위 카테고리는 목록에 없어서 따로 읽어 온다
+  useEffect(() => {
+    if (!editing) return;
+    api
+      .categoryRoots(editing.id)
+      .then((t) => setRoots(t.groups.map((g) => g.text)))
+      .catch((e) => setError(errorText(e)))
+      .finally(() => setLoading(false));
+  }, [editing]);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    const trimmedName = name.trim();
+    const trimmedRoots = roots.map((r) => r.trim());
+    if (!trimmedName) {
+      setError("카테고리 이름을 입력해 주세요.");
+      return;
+    }
+    if (trimmedName.length > 20) {
+      setError("카테고리 이름은 20자까지 입력할 수 있어요.");
+      return;
+    }
+    if (trimmedRoots.some((r) => !r)) {
+      setError("하위 카테고리 3개를 모두 입력해 주세요.");
+      return;
+    }
+    if (trimmedRoots.some((r) => r.length > 20)) {
+      setError("하위 카테고리 이름은 20자까지 입력할 수 있어요.");
+      return;
+    }
+    if (new Set(trimmedRoots.map((r) => r.replace(/\s+/g, "").toLowerCase())).size !== 3) {
+      setError("하위 카테고리 이름이 서로 겹치지 않게 써 주세요.");
+      return;
+    }
+    setPending(true);
+    try {
+      const c = editing
+        ? await api.updateCategory(editing.id, trimmedName, trimmedRoots)
+        : await api.createCategory(trimmedName, trimmedRoots);
+      onSaved(c, !!editing);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <Modal
+      label={editing ? "카테고리 수정" : "카테고리 만들기"}
+      onClose={onClose}
+      className="auth-modal category-modal"
+    >
+      <Close onClick={onClose} />
+      <h1>{deleting ? "카테고리 삭제" : editing ? "카테고리 수정" : "카테고리 만들기"}</h1>
+      {deleting ? (
+        <>
+          <p className="auth-description">
+            '{editing?.name}' 카테고리를 지울까요? 목록에서만 사라지고, 이미 만든 아이디어와
+            결과물은 그대로 남아요.
+          </p>
+          <div className="category-confirm">
+            <Button type="button" onClick={() => setDeleting(false)} disabled={pending}>
+              취소
+            </Button>
+            <Button
+              variant="dark"
+              type="button"
+              disabled={pending}
+              onClick={() => editing && onDelete(editing)}
+            >
+              {pending ? "지우는 중…" : "삭제"}
+            </Button>
+          </div>
+        </>
+      ) : (
+      <>
+      <p className="auth-description">
+        {editing
+          ? "이름과 하위 카테고리 3개를 고쳐 주세요."
+          : "나만의 분야를 만들고, 그 안에 하위 카테고리 3개를 정해 주세요."}
+      </p>
+      <form onSubmit={submit} noValidate>
+        <label>
+          카테고리 이름
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="예: 반려동물 돌봄"
+            maxLength={20}
+            required
+            autoComplete="off"
+          />
+        </label>
+        {[0, 1, 2].map((i) => (
+          <label key={i}>
+            하위 카테고리 {i + 1}
+            <input
+              value={roots[i] ?? ""}
+              onChange={(e) =>
+                setRoots((prev) => prev.map((r, n) => (n === i ? e.target.value : r)))
+              }
+              placeholder={["예: 사료", "예: 산책", "예: 병원"][i]}
+              maxLength={20}
+              required
+              autoComplete="off"
+            />
+          </label>
+        ))}
+        {error && (
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+        )}
+        <Button variant="primary" className="large full" type="submit" disabled={pending || loading}>
+          {pending ? "저장하는 중…" : loading ? "불러오는 중…" : editing ? "수정하기" : "만들기"}
+        </Button>
+        {editing && (
+          <Button
+            className="large full"
+            type="button"
+            disabled={pending}
+            onClick={() => setDeleting(true)}
+          >
+            이 카테고리 삭제
+          </Button>
+        )}
+      </form>
+      </>
+      )}
+    </Modal>
   );
 }
 function AiKeyModal({

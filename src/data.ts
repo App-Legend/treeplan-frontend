@@ -3,7 +3,8 @@ export const categories = [
   "프로그램 개발",
   "공모전 기획",
 ] as const;
-export type Category = (typeof categories)[number];
+/** 기본 3개 + 사용자가 직접 만든 카테고리(서버에서 온 이름이라 임의 문자열 허용) */
+export type Category = (typeof categories)[number] | (string & {});
 export type Plan = {
   id: string;
   title: string;
@@ -17,6 +18,8 @@ export type Plan = {
   resultId?: number;
   /* 서버 실행물이 속한 세션 */
   resultSessionId?: number;
+  /* 서버 실행물이 속한 분야 번호 */
+  categoryId?: number;
   keys?: string[];
   saved?: boolean;
   loginPrompt?: string | null;

@@ -256,7 +256,9 @@ export function logout() {
 const guestToken = () => (auth?.user.guest ? auth.accessToken : undefined);
 
 // ---------- 타입 ----------
-export type CategoryDto = { id: number; name: string; slug: string };
+export type CategoryDto = { id: number; name: string; slug: string; custom?: boolean };
+/** POST/PATCH /categories 응답. roots는 하위 카테고리 3개 */
+export type CategoryDetail = { id: number; name: string; slug: string; custom: boolean; roots: { id: number; text: string }[] };
 export type WordDto = { id: number; text: string; children: WordDto[] };
 /** wordCount: 뻗은 단어 수, expandCount: 뻗은 횟수, remaining: 더 뻗을 수 있는 횟수 */
 export type WordGroup = { id: number; text: string; wordCount: number; expandCount: number; remaining: number; children: WordDto[] };
@@ -336,6 +338,16 @@ export type HistoryItem = {
 
 // ---------- 화면별 요청 ----------
 export const categories = () => call<CategoryDto[]>("GET", "/categories");
+/** 나만의 카테고리 만들기. 로그인한 사용자만 (게스트는 403 LOGIN_REQUIRED) */
+export const createCategory = (name: string, roots: string[]) =>
+  call<CategoryDetail>("POST", "/categories", { name, roots });
+/** 만든 카테고리 수정. 하위 카테고리 이름도 같이 바뀐다 */
+export const updateCategory = (id: number, name: string, roots: string[]) =>
+  call<CategoryDetail>("PATCH", `/categories/${id}`, { name, roots });
+/** 만든 카테고리 삭제. 목록에서만 숨겨지고 이전 아이디어·결과물은 그대로 남는다 */
+export const deleteCategory = (id: number) => call<void>("DELETE", `/categories/${id}`);
+/** 카테고리의 하위 카테고리 3개만 읽는다 (수정 화면용. 세션 없이 불러온다) */
+export const categoryRoots = (id: number) => call<WordTree>("GET", `/categories/${id}/words`);
 export const wordTree = (categoryId: number, sessionId: number) =>
   call<WordTree>("GET", `/categories/${categoryId}/words?sessionId=${sessionId}`);
 /** keepPinned가 true면 서버에 저장된 팀 공용 고정 단어를 남기고 나머지만 지운다 */

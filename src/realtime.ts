@@ -1,6 +1,7 @@
 // 실시간 알림 받기 (서버 → 화면). 서버의 STOMP 채널 /api/ws 에 브라우저 기본 WebSocket으로 붙는다.
 // 세션(작업방)마다 /topic/sessions/{id}/events 를 구독하고, 팀원이 한 일을 알림으로 받는다.
-// 화면은 듣기만 한다(보내기는 서버가 막음). 연결이 끊기면 3초 뒤 다시 붙는다.
+// 화면은 기본적으로 듣기만 한다. 예외로 참여자 커서(편집 중 표시)만 서버가 받아 준다.
+// 연결이 끊기면 3초 뒤 다시 붙는다.
 
 export type SessionEvent = {
   type:
@@ -13,27 +14,66 @@ export type SessionEvent = {
     | "WORDS_PINNED"
     | "RESULT_CREATED"
     | "RESULT_UPDATED"
+    | "PRESENCE"
     | "SESSION_CLOSED";
   sessionId: number;
   at: string;
   data: Record<string, unknown>;
 };
 
+/** 서버 PresenceMessages.Message 에 맞춘 형식 */
+export type PresenceMessage = {
+  resultId: number;
+  itemKey?: string;
+  state: "VIEWING" | "EDITING" | "IDLE";
+  cursor?: number;
+};
+
 const NUL = "\u0000";
 
-function frame(command: string, headers: Record<string, string>) {
-  return command + "\n" + Object.entries(headers).map(([k, v]) => `${k}:${v}`).join("\n") + "\n\n" + NUL;
+function frame(command: string, headers: Record<string, string>, body = "") {
+  return (
+    command +
+    "\n" +
+    Object.entries(headers)
+      .map(([k, v]) => `${k}:${v}`)
+      .join("\n") +
+    "\n\n" +
+    body +
+    NUL
+  );
 }
 
-/** 세션 알림 구독을 시작하고, 끝낼 때 부를 함수를 돌려준다 */
+export type SessionSubscription = {
+  /** 구독과 전송을 모두 끊고, 남은 커서 상태를 지운다 */
+  close: () => void;
+  /** 참여자 커서·편집 중 상태를 팀원에게 보낸다 */
+  sendPresence: (message: PresenceMessage) => void;
+};
+
+/** 세션 알림 구독과 참여자 커서 전송을 시작한다 */
 export function subscribeSession(
   sessionId: number,
   getToken: () => string | undefined,
   onEvent: (e: SessionEvent) => void,
-): () => void {
+): SessionSubscription {
   let ws: WebSocket | null = null;
   let stopped = false;
+  let connected = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  // 연결 전에 온 커서 메시지는 마지막 것만 보관했다가 연결되면 보낸다
+  let pending: PresenceMessage | null = null;
+
+  const send = (message: PresenceMessage) => {
+    const body = JSON.stringify(message);
+    ws!.send(
+      frame(
+        "SEND",
+        { destination: `/app/sessions/${sessionId}/presence`, "content-type": "application/json" },
+        body,
+      ),
+    );
+  };
 
   const connect = () => {
     const token = getToken();
@@ -57,7 +97,12 @@ export function subscribeSession(
         const command = text.slice(0, text.indexOf("\n"));
         const body = text.slice(text.indexOf("\n\n") + 2);
         if (command === "CONNECTED") {
+          connected = true;
           ws!.send(frame("SUBSCRIBE", { id: "s-" + sessionId, destination: `/topic/sessions/${sessionId}/events` }));
+          if (pending) {
+            send(pending);
+            pending = null;
+          }
         } else if (command === "MESSAGE") {
           try {
             onEvent(JSON.parse(body) as SessionEvent);
@@ -68,14 +113,25 @@ export function subscribeSession(
       }
     };
     ws.onclose = () => {
+      connected = false;
       if (!stopped) retry = setTimeout(connect, 3000);
     };
   };
 
   connect();
-  return () => {
-    stopped = true;
-    if (retry) clearTimeout(retry);
-    ws?.close();
+  return {
+    close() {
+      stopped = true;
+      if (retry) clearTimeout(retry);
+      ws?.close();
+    },
+    sendPresence(message: PresenceMessage) {
+      if (stopped) return;
+      if (connected && ws?.readyState === WebSocket.OPEN) {
+        send(message);
+      } else {
+        pending = message;
+      }
+    },
   };
 }

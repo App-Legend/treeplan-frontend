@@ -5,6 +5,7 @@ import TreeCanvas from "./TreeCanvas";
 import TreeCanvasPreview from "./TreeCanvasPreview";
 import * as api from "./api";
 import { subscribeSession } from "./realtime";
+import type { PresenceMessage, SessionSubscription } from "./realtime";
 import {
   categories,
   initialSession,
@@ -214,6 +215,11 @@ function Experience({ route }: { route: string }) {
   const [saveMessage, setSaveMessage] = useState("");
   /** 팀원 알림이 오면 늘려서 트리를 다시 불러오게 한다 */
   const [liveKey, setLiveKey] = useState(0);
+  /** 다른 참여자가 지금 보거나 고치는 항목 (커서 표시용) */
+  const [presence, setPresence] = useState<Record<number, { name: string; itemKey?: string; state: string; cursor?: number; expiresAt?: string }>>({});
+  const subscriptionRef = useRef<SessionSubscription | null>(null);
+  /** 마지막으로 알리려던 커서 상태. 구독이 아직 없을 때도 잃지 않게 보관한다 */
+  const presenceSentRef = useRef<PresenceMessage | null>(null);
   /** 트리 초기화할 때 고정한 단어를 남길지 */
   const [keepFixed, setKeepFixed] = useState(true);
   const [hasGeminiKey, setHasGeminiKey] = useState(api.hasGeminiKey);
@@ -286,6 +292,11 @@ function Experience({ route }: { route: string }) {
   // 실시간 알림 핸들러가 최신 상태를 보도록 ref 동기화
   editingRef.current = page === "result" && mode === "edit";
   resultRef.current = page === "result" ? result : undefined;
+  /** 팀원에게 내가 지금 보거나 고치는 항목을 알린다 */
+  function sendPresence(message: PresenceMessage) {
+    presenceSentRef.current = message;
+    subscriptionRef.current?.sendPresence(message);
+  }
   const notify = (message: string, action?: { label: string; run: () => void }) => {
     setToast(message);
     setToastAction(action ?? null);
@@ -407,6 +418,32 @@ function Experience({ route }: { route: string }) {
       })
       .finally(() => setResultLoading(false));
   }, [page, resultId, user]);
+  // 결과물을 보고 있으면 팀원에게 알린다. 화면을 떠나면 상태를 지운다
+  useEffect(() => {
+    if (preview || page !== "result" || !result?.resultId) return;
+    sendPresence({ resultId: result.resultId, state: "VIEWING" });
+    return () => {
+      sendPresence({ resultId: result.resultId!, state: "IDLE" });
+    };
+  }, [page, result?.resultId]);
+  // 서버는 30초 안에 다시 알려 온 사람만 남긴다. 시간이 지난 표시도 여기서 지운다
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setPresence((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        for (const [uid, p] of Object.entries(prev)) {
+          if (p.expiresAt && Date.parse(p.expiresAt) <= now) {
+            delete next[Number(uid)];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 5000);
+    return () => clearInterval(timer);
+  }, []);
   /** 팀원이 고친 실행안 칸을 화면에 반영한다 (RESULT_UPDATED).
    * 편집 중인 칸은 덮어쓰지 않고, 편집이 끝난 뒤 서버에서 다시 불러온다. */
   const handleResultUpdated = (e: { data: Record<string, unknown> }) => {
@@ -438,7 +475,7 @@ function Experience({ route }: { route: string }) {
     const sid =
       page === "session" ? session.sessionId : page === "result" ? serverResult?.resultSessionId : undefined;
     if (!sid) return;
-    return subscribeSession(sid, api.accessToken, (e) => {
+    const sub = subscribeSession(sid, api.accessToken, (e) => {
       const me = api.currentUser()?.id;
       const mine = e.data.byUserId === me || e.data.userId === me || e.data.authorId === me;
       const name = String(e.data.name ?? e.data.authorName ?? "팀원");
@@ -493,11 +530,37 @@ function Experience({ route }: { route: string }) {
         case "RESULT_UPDATED":
           handleResultUpdated(e);
           break;
+        case "PRESENCE": {
+          const userId = Number(e.data.userId);
+          if (userId === api.currentUser()?.id) break;
+          const state = String(e.data.state ?? "VIEWING");
+          setPresence((prev) => {
+            const next = { ...prev };
+            if (state === "IDLE") delete next[userId];
+            else
+              next[userId] = {
+                name: String(e.data.name ?? "팀원"),
+                itemKey: e.data.itemKey ? String(e.data.itemKey) : undefined,
+                state,
+                cursor: typeof e.data.cursor === "number" ? e.data.cursor : undefined,
+                expiresAt: e.data.expiresAt ? String(e.data.expiresAt) : undefined,
+              };
+            return next;
+          });
+          break;
+        }
         case "SESSION_CLOSED":
           notify("방장이 세션을 종료했어요. 결과는 볼 수 있지만 새로 만들 수는 없어요.");
           break;
       }
     });
+    subscriptionRef.current = sub;
+    // 구독이 늦게 열렸을 때 보내지 못한 커서 상태를 지금 보낸다
+    if (presenceSentRef.current) sub.sendPresence(presenceSentRef.current);
+    return () => {
+      if (subscriptionRef.current === sub) subscriptionRef.current = null;
+      sub.close();
+    };
   }, [page, session.sessionId, serverResult?.resultSessionId, user]);
   async function refreshSession(id: number, base: Session = session) {
     const info = await api.sessionInfo(id);
@@ -731,6 +794,26 @@ function Experience({ route }: { route: string }) {
     staleRef.current = false;
     api.getResult(resultId).then((r) => setServerResult(toPlan(r))).catch(() => {});
   }
+  /** 팀원이 먼저 고친 항목이 있으면 서버가 409로 거절한다. 충돌한 칸을 최신 내용으로 바꾸고 다시 저장할 수 있게 한다 */
+  function handleConflict(e: unknown, resultId: number, changed: Record<string, string>) {
+    const data = api.staleVersionData(e);
+    const current = data?.current ? toPlan(data.current) : null;
+    if (current) setServerResult(current);
+    else api.getResult(resultId).then((r) => setServerResult(toPlan(r))).catch(() => {});
+    // 서버가 알려 준 충돌 항목만 최신 내용으로 바꿔 준다. 나머지 칸은 내 입력을 그대로 둔다.
+    const stale = new Set(data?.staleItems ?? Object.keys(changed));
+    setEdit((prev) => ({
+      ...prev,
+      sections: prev.sections.map((s, i) => {
+        const key = result?.keys?.[i];
+        if (!key || !stale.has(key)) return s;
+        const latest = current?.sections[i]?.body;
+        return latest === undefined ? s : { ...s, body: latest };
+      }),
+    }));
+    setMode("edit");
+    notify("팀원이 먼저 고쳤어요. 최신 내용으로 바꿨으니 다시 저장해 주세요.");
+  }
   function saveEdit() {
     if (!edit.title.trim()) {
       notify("제목을 입력해 주세요.");
@@ -750,15 +833,22 @@ function Experience({ route }: { route: string }) {
         notify("바뀐 내용이 없어요.");
         return;
       }
+      // 마지막으로 본 항목별 수정 횟수를 함께 보내면, 그 사이 팀원이 고친 칸은 덮어쓰지 않는다
+      const baseVersions = Object.fromEntries(
+        Object.keys(items).map((k) => [k, result.versions?.[k] ?? 0]),
+      );
       api
-        .updateResult(result.resultId, items)
+        .updateResult(result.resultId, items, baseVersions)
         .then((r) => {
           setServerResult(toPlan(r));
           setMode("view");
           reloadIfStale(r.resultId);
           notify("변경 사항을 저장했어요.");
         })
-        .catch((e) => notify(errorText(e)));
+        .catch((e) => {
+          if (api.isStaleVersion(e)) handleConflict(e, result.resultId!, items);
+          else notify(errorText(e));
+        });
       return;
     }
     if (preview) setDraft(next);
@@ -1379,7 +1469,13 @@ function Experience({ route }: { route: string }) {
             </div>
             <hr className="strong-line" />
             <div className="result-sections">
-              {result.sections.map((s, i) => (
+              {result.sections.map((s, i) => {
+                const key = result.keys?.[i];
+                // 이 칸을 보고 있거나 고치는 팀원
+                const watchers = Object.entries(presence).filter(
+                  ([, p]) => p.itemKey === key && p.state !== "IDLE",
+                );
+                return (
                 <section
                   className={`result-section ${i === 4 ? "reason" : ""} ${i === 2 && result.refined ? "refined" : ""}`}
                   key={s.title}
@@ -1390,6 +1486,13 @@ function Experience({ route }: { route: string }) {
                       <span className="refined-tag">보완됨</span>
                     )}
                   </Numbered>
+                  {watchers.length > 0 && (
+                    <p className="presence-editing">
+                      {watchers
+                        .map(([, p]) => `${p.name}님이 ${p.state === "EDITING" ? "고치는 중" : "보는 중"}`)
+                        .join(" · ")}
+                    </p>
+                  )}
                   {mode === "edit" ? (
                     <textarea
                       aria-label={s.title}
@@ -1398,14 +1501,26 @@ function Experience({ route }: { route: string }) {
                         3,
                         edit.sections[i].body.split("\n").length + 1,
                       )}
-                      onChange={(e) =>
+                      onFocus={() => key && sendPresence({ resultId: result.resultId!, itemKey: key, state: "EDITING" })}
+                      onBlur={() => key && sendPresence({ resultId: result.resultId!, itemKey: key, state: "IDLE" })}
+                      onSelect={(e) => {
+                        if (!key) return;
+                        const cursor = (e.target as HTMLTextAreaElement).selectionStart;
+                        sendPresence({ resultId: result.resultId!, itemKey: key, state: "EDITING", cursor });
+                      }}
+                      onChange={(e) => {
+                        const body = e.target.value;
                         setEdit({
                           ...edit,
                           sections: edit.sections.map((s, n) =>
-                            n === i ? { ...s, body: e.target.value } : s,
+                            n === i ? { ...s, body } : s,
                           ),
-                        })
-                      }
+                        });
+                        if (key) {
+                          const cursor = e.target.selectionStart;
+                          sendPresence({ resultId: result.resultId!, itemKey: key, state: "EDITING", cursor });
+                        }
+                      }}
                     />
                   ) : (
                     <div className="section-body">
@@ -1418,7 +1533,8 @@ function Experience({ route }: { route: string }) {
                     </div>
                   )}
                 </section>
-              ))}
+                );
+              })}
               {mode === "view" && !!result.improvementQuestions?.length && (
                 <section className="result-section questions">
                   <Numbered n={String(result.sections.length + 1).padStart(2, "0")}>더 생각해 볼 질문</Numbered>

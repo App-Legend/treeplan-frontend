@@ -157,3 +157,94 @@ Safari/Firefox 및 실제 휴대기기에서 별도로 검사하지 않았습니
 - 실제 AI(사용자 Gemini 키)로 새 결과를 만들어 `wordReasons`·`improvementQuestions`가 실제 응답으로 들어오는지는 브라우저 수동 확인이 필요합니다.
 - 두 계정으로 함께 만든 결과물이 히스토리 카드에 두 사람 이름과 방장 표시로 보이는지는 브라우저 수동 확인이 필요합니다(이슈 #28의 완료 기준).
 - PC·모바일 화면 배치와 인쇄(PDF 낳기)에서 새 섹션이 깨지지 않는지는 수동 확인이 필요합니다.
+
+## 동시 편집 충돌 감지 (baseVersions) (2026-12-15)
+
+이슈 #36의 앞부분(충돌 감지)을 고쳤습니다. 브랜치는 `feat/conflict-detection`(기준 `dev`).
+
+### 서버가 이미 하는 일
+
+- `PATCH /results/{id}` 는 `baseVersions`(선택)를 받습니다. 화면이 마지막으로 본 항목별 수정 횟수와 서버의 값이 다르면 그 항목은 덮어쓰지 않고 **409 `STALE_VERSION`** 으로 거절합니다.
+- 거절할 때 오류 본문에 `data: { staleItems: [...], current: <최신 결과물> }` 을 함께 줍니다(`ErrorResponse`의 `data`).
+- `baseVersions` 를 보내지 않으면 예전처럼 마지막 저장이 이깁니다.
+
+### 프론트 변경
+
+- `src/api.ts`
+  - `ApiError` 에 `data` 필드를 추가해 서버가 준 추가 정보를 받습니다.
+  - `updateResult(id, items, baseVersions)` 로 `baseVersions` 를 보냅니다.
+  - `isStaleVersion(e)`(409 `STALE_VERSION` 판별)와 `staleVersionData(e)`(추가 정보 꺼내기) 헬퍼를 추가했습니다.
+- `src/App.tsx` `saveEdit()`
+  - 고친 칸의 키마다 마지막으로 본 `versions` 값을 `baseVersions` 로 보냅니다. 서버가 준 `itemVersions` 에 없는 칸은 0입니다(서버도 0으로 간주합니다).
+  - 409 를 받으면 `handleConflict()` 로 갑니다.
+- `handleConflict()`
+  - 서버가 준 최신 결과물(`data.current`)로 화면을 갱신합니다. 없으면 `GET /results/{id}` 로 다시 불러옵니다.
+  - **충돌한 칸(`staleItems`)만** 최신 내용으로 바꿔 넣고, 나머지 칸은 사용자가 입력한 내용을 그대로 둡니다.
+  - 편집 모드를 유지해 "다시 저장해 주세요"로 이어지게 합니다.
+
+### 판단한 부분
+
+- 서버가 `staleItems` 를 주면 그 목록만, 안 주면 보낸 칸 전체를 충돌로 봅니다.
+- **사용자가 입력한 내용을 조용히 지우지 않았습니다.** 충돌한 칸은 최신 내용으로 바꾸고, 나머지 칸은 그대로 보존한 뒤 다시 저장할 수 있게 했습니다. (무조건 재조회하면 작성 중인 내용이 사라집니다.)
+- 제목 수정은 서버에 안 보내는 구조라(기존에도 items 만 보냄) 충돌 대상이 아닙니다.
+
+### CLI 검증
+
+- `npx tsc -b` 통과.
+- `VITE_BASE=/team2/ VITE_API_BASE=/team2/api npx vite build` 통과. 자산 주소가 `/team2/assets/…`이고 루트 `/assets/` 참조 0개입니다.
+- `git diff --check` 통과.
+- 충돌 처리 로직 자가 점검 4개 항목 통과(충돌 칸만 교체·`staleItems` 없을 때·최신 내용 못 받았을 때 입력 보존·지정된 칸만 교체).
+- `baseVersions` 계산 자가 점검 3개 항목 통과(값 유지·없으면 0·일부만).
+- 서버의 stale 판정 기준(`baseVersions.containsKey(k) && !Objects.equals(baseVersions.get(k), versions.getOrDefault(k, 0))`)과 화면이 보내는 값이 같은 기준인지 대조했습니다.
+
+### 실행하지 못한 것
+
+- **두 계정으로 동시에 같은 칸을 고쳐 409 가 실제로 나는지 확인하지 못했습니다.** 서버가 409 를 내는 것은 확인했지만(백엔드 코드), 브라우저에서 두 사람이 동시에 편집하는 시나리오는 실행하지 못했습니다.
+- 409 후 "최신 내용으로 바꿨으니 다시 저장해 주세요" 안내와, 충돌하지 않은 칸의 입력이 보존되는지 브라우저 수동 확인이 필요합니다.
+- 같은 칸이 아니라 **다른 칸**을 각자 고치는 경우에는 충돌이 나지 않고 둘 다 저장되는지도 확인이 필요합니다.
+
+## 참여자 편집 중 표시 (presence) (2026-12-15)
+
+이슈 #36의 나머지(참여자 커서·편집 중 표시)를 고쳤습니다. 같은 브랜치 `feat/conflict-detection`.
+
+### 서버가 이미 하는 일
+
+- `POST /app/sessions/{sessionId}/presence` 로 STOMP 메시지를 보내면, 서버가 같은 세션 참여자 모두에게 `PRESENCE` 세션 이벤트로 전달합니다(`PresenceController`).
+- 메시지 형식(`PresenceMessages.Message`): `{ resultId, itemKey?, state, cursor? }`. `state` 는 `VIEWING` / `EDITING` / `IDLE`. `cursor` 는 0~5000, `itemKey` 는 40자 이하.
+- 서버는 30초(TTL) 안에 다시 알려 온 사람만 남깁니다. 응답에는 `expiresAt` 가 붙습니다.
+- 서버는 `SEND` 를 일반적으로 막고 `/app/sessions/{id}/presence` 만 세션 참여자에게 허용합니다(`StompAuthInterceptor`).
+
+### 프론트 변경
+
+- `src/realtime.ts`
+  - `subscribeSession` 이 `{ close, sendPresence }` 를 돌려주도록 바꿨습니다. 기존 호출은 반환값을 버리면 그대로 동작합니다.
+  - STOMP `SEND` 프레임을 만들어 `/app/sessions/{id}/presence` 로 보냅니다. 연결이 아직 안 됐으면 마지막 메시지만 보관했다가 연결되면 보냅니다.
+  - `SessionEvent` 타입에 `"PRESENCE"` 를 추가했습니다.
+- `src/App.tsx`
+  - `presence` 상태로 팀원별(아이디 기준) 보거나 고치는 항목을 저장합니다.
+  - 결과 화면을 열면 `VIEWING` 을 보내고, 떠나면 `IDLE` 을 보냅니다.
+  - 수정 모드에서 textarea 에 포커스하면 `EDITING`, 커서 이동·입력하면 커서 위치와 함께 `EDITING` 을 보냅니다. 포커스를 벗어나면 `IDLE`.
+  - 같은 항목을 보고·고치는 팀원이 있으면 그 항목 제목 아래에 "OO님이 고치는 중" / "OO님이 보는 중" 을 표시합니다.
+  - 서버 TTL(30초)이 지난 표시는 5초 간격으로 확인해 지웁니다.
+  - 구독이 늦게 열렸을 때 보내지 못한 커서 상태가 유실되지 않도록 마지막 상태를 보관했다가 구독 직후 보냅니다.
+
+### 판단한 부분
+
+- **커서 위치는 보내만 하고 화면에 줄로 그리지 않았습니다.** 이슈의 "커서 표시" 를 항목 안의 정확한 위치 표시로 구현하면 textarea 의 글자 좌표 계산이 필요해 복잡해집니다. 이번엔 "누가 어느 칸을 고치는 중" 인지만 화면에 보여 주고, 커서 값은 서버 규격에 맞춰 전송합니다.
+- 화면에는 같은 칸을 보는 팀원도 "보는 중" 으로 표시합니다. 서버가 `VIEWING` 을 구분해 보내기 때문입니다.
+- 항목 키는 서버 양식 키(`concept`, `ingredients` 등)를 그대로 씁니다.
+
+### CLI 검증
+
+- `npx tsc -b` 통과.
+- `VITE_BASE=/team2/ VITE_API_BASE=/team2/api npx vite build` 통과. 자산 주소가 `/team2/assets/…`이고 루트 `/assets/` 참조 0개입니다.
+- `git diff --check` 통과.
+- STOMP `SEND` 프레임 형식 자가 점검 통과(헤더 뒤 빈 줄 → body → NUL).
+- 서버의 `PresenceMessages.isValid` 기준과 화면이 보내는 값 대조 8개 항목 확인(상태값·커서 범위·키 길이).
+
+### 실행하지 못한 것
+
+- **두 브라우저로 편집 중 표시가 실제로 뜨는지 확인하지 못했습니다.** 서버 구현은 확인했지만(백엔드 코드), 실제 STOMP 송수신은 브라우저에서 확인하지 못했습니다.
+- WebSocket `SEND` 가 서버의 `StompAuthInterceptor` 를 통과하는지(세션 참여자만 허용)도 라이브 확인이 필요합니다.
+- textarea 에 포커스했을 때 "고치는 중" 이 뜨고, 포커스를 벗어나면 사라지는지 수동 확인이 필요합니다.
+- 결과 화면을 떠났을 때 "보던 중" 표시가 30초 안에 사라지는지 수동 확인이 필요합니다.

@@ -106,6 +106,29 @@ function applyResultUpdate(p: Plan, items: Record<string, ResultUpdateItem>): Pl
     ),
   };
 }
+/** 팀원 커서(글자 위치)에 맞춰 본문을 잘라 그 자리에 표시를 넣는다. 읽기 모드 전용 */
+function renderWithCursor(body: string, cursor: number, name: string) {
+  const at = Math.min(Math.max(cursor, 0), body.length);
+  // 커서가 어느 줄 몇 번째 글자인지 세서, 그 줄 앞뒤로 자른다
+  const lines = body.split("\n");
+  let seen = 0;
+  return lines.map((line, n) => {
+    const start = seen;
+    seen += line.length + 1; // 줄바꿈 1자
+    const hit = at >= start && at <= start + line.length;
+    if (!hit) return <p key={n}>{line}</p>;
+    const offset = Math.min(at - start, line.length);
+    return (
+      <p key={n}>
+        {line.slice(0, offset)}
+        <span className="presence-cursor" title={`${name}님이 고치는 위치`}>
+          <span className="presence-cursor-name">{name}</span>
+        </span>
+        {line.slice(offset)}
+      </p>
+    );
+  });
+}
 type IdeaView = {
   ideaId?: number;
   title: string;
@@ -1587,6 +1610,8 @@ function Experience({ route }: { route: string }) {
                 const watchers = Object.entries(presence).filter(
                   ([, p]) => p.itemKey === key && p.state !== "IDLE",
                 );
+                // 읽기 모드에서 보여 줄 팀원 커서 (서버가 보내 준 글자 위치 그대로)
+                const editorCursor = watchers.find(([, p]) => p.state === "EDITING" && typeof p.cursor === "number");
                 return (
                 <section
                   className={`result-section ${i === 4 ? "reason" : ""} ${i === 2 && result.refined ? "refined" : ""}`}
@@ -1636,9 +1661,11 @@ function Experience({ route }: { route: string }) {
                     />
                   ) : (
                     <div className="section-body">
-                      {s.body.split("\n").map((line, n) => (
-                        <p key={n}>{line}</p>
-                      ))}
+                      {editorCursor
+                        ? renderWithCursor(s.body, editorCursor[1].cursor!, editorCursor[1].name)
+                        : s.body.split("\n").map((line, n) => (
+                            <p key={n}>{line}</p>
+                          ))}
                       {i === 2 && result.refined && (
                         <p className="refinement">{result.refined}</p>
                       )}

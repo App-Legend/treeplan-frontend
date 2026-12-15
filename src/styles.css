@@ -1515,6 +1515,30 @@ button:not(:disabled):hover {
   color: var(--accent);
   line-height: 1.5;
 }
+/* 팀원이 고치는 글자 자리에 꽂는 커서 (읽기 모드 본문) */
+.presence-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.2em;
+  margin: 0 1px;
+  vertical-align: text-bottom;
+  background: var(--accent);
+  border-radius: 1px;
+  position: relative;
+}
+.presence-cursor-name {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: -4px;
+  padding: 1px 6px;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: nowrap;
+  color: #fff;
+  background: var(--accent);
+  border-radius: 6px;
+  pointer-events: none;
+}
 @media (max-width: 767px) {
   .presence-editing {
     padding-left: 0;

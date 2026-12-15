@@ -2638,8 +2638,9 @@ function AiKeyModal({
         Gemini API Key 발급 링크
         {/* 발급 페이지 주소는 href에 직접 입력 */}
         <a className="ai-key-guide-link" href="https://aistudio.google.com/api-keys" target="_blank" rel="noreferrer">
-          &lt;api key 발급 링크&gt;
+          &lt;API Key 발급 링크&gt;
         </a>
+        발급 및 적용방법 : 해당 링크 접속 → 본인 구글 계정으로 로그인 → 우측 상단 {'(API 키 만들기)'}버튼 클릭 → 키 이름 지정 칸에 API 키 이름 작성 → 가져온 프로젝트 선택에서 {'(Default Gemini Project)'} 선택 → {'(키 만들기)'}버튼 클릭 → API 키 세부정보 창에서 'AQ'로 시작하는 API 키 복사 {'(혹은 키 복사 버튼 클릭)'} → API 키 세부정보 창 닫기 {'(API 키를 복사하지 않고 닫으면 다음부터는 키를 알 수 없기때문에 꼭 키 복사 후 다른 곳에 옮겨두고 창 닫기)'} → 현재 창으로 돌아와서 아래에 Gemini API 키 칸에 복사한 키 입력 후 {'(키 저장)'} 버튼 클릭
       </p>
       {required && (
         <p className="ai-key-required" role="status">

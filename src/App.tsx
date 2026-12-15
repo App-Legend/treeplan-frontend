@@ -248,15 +248,19 @@ function Experience({ route }: { route: string }) {
   const [liveKey, setLiveKey] = useState(0);
   /** 다른 참여자가 지금 보거나 고치는 항목 (커서 표시용) */
   const [presence, setPresence] = useState<Record<number, { name: string; itemKey?: string; state: string; cursor?: number; expiresAt?: string }>>({});
+  /** 단어 트리에서 보고 있는 팀원 (사용자 ID → 정보). 결과물 커서와는 따로 둔다 */
+  const [wordPresence, setWordPresence] = useState<Record<number, api.WordPresence>>({});
   const subscriptionRef = useRef<SessionSubscription | null>(null);
   /** 마지막으로 알리려던 커서 상태. 구독이 아직 없을 때도 잃지 않게 보관한다 */
   const presenceSentRef = useRef<PresenceMessage | null>(null);
+  /** 단어 트리에서 내가 지금 보고 있는 곳 (heartbeat 로 다시 보낼 때 쓴다) */
+  const wordPresenceSentRef = useRef<{ categoryId: number; wordId?: number; state: string } | null>(null);
   /** 트리 초기화할 때 고정한 단어를 남길지 */
   const [keepFixed, setKeepFixed] = useState(true);
   const [hasGeminiKey, setHasGeminiKey] = useState(api.hasGeminiKey);
   /** AI 키 상태: unset 키 없음 / ok 연결됨 / failed 확인 실패 */
   const [aiKey, setAiKey] = useState<AiKeyState>(initialAiKey);
-  /** 사용자 키가 없으면 서비스를 쓸 수 없다. 키 입력 창을 강제로 띄운다(회원·게스트 모두) */
+  /** 사용자 키가 없으면 AI를 쓸 수 없다. 설정 창을 띄우지만 닫을 수는 있다 */
   const needKey = !preview && !hasGeminiKey;
   // AI 요청에서 저장된 키가 거절되면 모든 화면에서 상태를 '확인 실패'로 바꾼다
   useEffect(
@@ -328,6 +332,13 @@ function Experience({ route }: { route: string }) {
     presenceSentRef.current = message;
     subscriptionRef.current?.sendPresence(message);
   }
+  /** 단어 트리에서 내가 보고 있는 곳을 알린다. 같은 단어·같은 상태면 다시 보내지 않는다 (heartbeat 는 force 로 다시 보낸다) */
+  function sendWordPresence(categoryId: number, wordId: number | undefined, state: "VIEWING" | "EDITING" | "IDLE", force = false) {
+    const last = wordPresenceSentRef.current;
+    if (!force && last && last.categoryId === categoryId && last.wordId === wordId && last.state === state) return;
+    wordPresenceSentRef.current = { categoryId, wordId, state };
+    subscriptionRef.current?.sendPresence({ categoryId, wordId, state });
+  }
   const notify = (message: string, action?: { label: string; run: () => void }) => {
     setToast(message);
     setToastAction(action ?? null);
@@ -372,17 +383,17 @@ function Experience({ route }: { route: string }) {
     },
     [],
   );
-  // 키가 없으면 AI 키 설정 창을 강제로 띄운다 (회원·게스트 모두, 다른 창으로 못 빠져나감)
   useEffect(() => {
-    if (!needKey) return;
-    setOverlay("aiKey");
-  }, [needKey, overlay]);
-  useEffect(() => {
-    setOverlay(needKey ? "aiKey" : null);
+    setOverlay(null);
     setMenu(false);
     setMode("view");
     window.scrollTo(0, 0);
   }, [route]);
+  // 키가 없으면 AI 키 설정 창을 띄운다. 닫을 수는 있지만 AI 기능은 키 없이는 막는다
+  useEffect(() => {
+    if (!needKey) return;
+    setOverlay("aiKey");
+  }, [needKey]);
   // Preview states are restored after the route lifecycle above, without changing persisted data.
   useEffect(() => {
     if (preview) {
@@ -470,11 +481,55 @@ function Experience({ route }: { route: string }) {
       sendPresence({ resultId: result.resultId!, state: "IDLE" });
     };
   }, [page, result?.resultId]);
+  // 단어 트리를 열어 두는 동안 팀원에게 알리고, 트리를 떠나면 지운다.
+  // 서버는 30초 뒤에 지우므로 20초마다 다시 알린다. 분야가 바뀌면 이전 분야는 IDLE 로 둔다.
+  useEffect(() => {
+    if (preview || page !== "session" || !session.sessionId || !session.categoryId) return;
+    const sid = session.sessionId;
+    const cid = session.categoryId;
+    wordPresenceSentRef.current = null;
+    sendWordPresence(cid, undefined, "VIEWING");
+    // 트리를 열 때 이미 보고 있는 팀원 목록을 받는다
+    api
+      .wordPresence(sid, cid)
+      .then((list) => {
+        const me = api.currentUser()?.id;
+        setWordPresence((prev) => {
+          const next = { ...prev };
+          for (const p of list) if (p.userId !== me) next[p.userId] = p;
+          return next;
+        });
+      })
+      .catch(() => {});
+    const heartbeat = setInterval(() => {
+      const last = wordPresenceSentRef.current;
+      const wordId = last?.categoryId === cid ? last.wordId : undefined;
+      const state = last?.categoryId === cid ? (last.state as "VIEWING" | "EDITING") : "VIEWING";
+      sendWordPresence(cid, wordId, state, true);
+    }, 20000);
+    return () => {
+      clearInterval(heartbeat);
+      sendWordPresence(cid, undefined, "IDLE");
+      wordPresenceSentRef.current = null;
+      setWordPresence({});
+    };
+  }, [page, session.sessionId, session.categoryId]);
   // 서버는 30초 안에 다시 알려 온 사람만 남긴다. 시간이 지난 표시도 여기서 지운다
   useEffect(() => {
     const timer = setInterval(() => {
       const now = Date.now();
       setPresence((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        for (const [uid, p] of Object.entries(prev)) {
+          if (p.expiresAt && Date.parse(p.expiresAt) <= now) {
+            delete next[Number(uid)];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+      setWordPresence((prev) => {
         const next = { ...prev };
         let changed = false;
         for (const [uid, p] of Object.entries(prev)) {
@@ -578,6 +633,25 @@ function Experience({ route }: { route: string }) {
           const userId = Number(e.data.userId);
           if (userId === api.currentUser()?.id) break;
           const state = String(e.data.state ?? "VIEWING");
+          // scope 로 결과물 커서와 단어 트리 커서를 나눠 보관한다
+          if (e.data.scope === "WORD") {
+            setWordPresence((prev) => {
+              const next = { ...prev };
+              if (state === "IDLE") delete next[userId];
+              else
+                next[userId] = {
+                  userId,
+                  name: String(e.data.name ?? "팀원"),
+                  categoryId: Number(e.data.categoryId),
+                  wordId: typeof e.data.wordId === "number" ? e.data.wordId : null,
+                  word: typeof e.data.word === "string" ? e.data.word : null,
+                  state,
+                  expiresAt: String(e.data.expiresAt ?? ""),
+                };
+              return next;
+            });
+            break;
+          }
           setPresence((prev) => {
             const next = { ...prev };
             if (state === "IDLE") delete next[userId];
@@ -601,6 +675,8 @@ function Experience({ route }: { route: string }) {
     subscriptionRef.current = sub;
     // 구독이 늦게 열렸을 때 보내지 못한 커서 상태를 지금 보낸다
     if (presenceSentRef.current) sub.sendPresence(presenceSentRef.current);
+    const word = wordPresenceSentRef.current;
+    if (word) sub.sendPresence({ categoryId: word.categoryId, wordId: word.wordId, state: word.state as "VIEWING" | "EDITING" | "IDLE" });
     return () => {
       if (subscriptionRef.current === sub) subscriptionRef.current = null;
       sub.close();
@@ -1029,8 +1105,6 @@ function Experience({ route }: { route: string }) {
         .includes(search.toLowerCase()),
   );
   const closeOverlay = () => {
-    // 키가 없으면 AI 키 설정 창은 닫을 수 없다 (단, 키를 막 저장한 직후에는 닫는다)
-    if (overlay === "aiKey" && needKey && !api.hasGeminiKey()) return;
     if (timer.current && overlay === "loading") clearTimeout(timer.current);
     setOverlay(null);
   };
@@ -1434,6 +1508,12 @@ function Experience({ route }: { route: string }) {
               liveKey={liveKey}
               openAiKey={() => setOverlay("aiKey")}
               onAiMode={noteAiMode}
+              watchers={Object.values(wordPresence).filter(
+                (p) => p.categoryId === session.categoryId && p.state !== "IDLE",
+              )}
+              onWordPresence={(wordId, state) =>
+                session.categoryId && sendWordPresence(session.categoryId, wordId, state)
+              }
             />
           )}
           <section className="combo-dock" aria-label="이번 조합">
@@ -2497,7 +2577,7 @@ function AiKeyModal({
 }: {
   state: AiKeyState;
   hasKey: boolean;
-  /** 키가 없으면 서비스를 쓸 수 없으므로 창을 닫을 수 없다 */
+  /** 키가 없으면 AI를 쓸 수 없다는 안내를 띄운다. 창은 항상 닫을 수 있다 */
   required: boolean;
   onClose: () => void;
   onChange: (saved: boolean) => void;
@@ -2627,13 +2707,36 @@ function AiKeyModal({
       label="Gemini API 키 설정"
       onClose={onClose}
       className="auth-modal ai-key-modal"
-      dismissible={!required}
     >
-      {!required && <Close onClick={onClose} />}
-      <h1>AI 키 설정</h1>
+      <div className="ai-key-head">
+        <h1>AI 키 설정</h1>
+        <Close onClick={onClose} />
+      </div>
       <p className="auth-description">
         입력한 본인의 Gemini API 키로만 AI를 호출해요. 키는 이 브라우저에만 저장되며 서버에 보관되지 않아요.
       </p>
+      <p className="ai-key-guide">
+        Gemini API Key 발급 링크
+        {/* 발급 페이지 주소는 href에 직접 입력 */}
+        <a className="ai-key-guide-link" href="https://aistudio.google.com/api-keys" target="_blank" rel="noreferrer">
+          &lt;API Key 발급 링크&gt;
+        </a>
+      </p>
+      <details className="ai-key-accordion">
+        <summary>발급 및 적용방법 보기</summary>
+        <ol className="ai-key-steps">
+          <li>위 발급 링크에 접속해요.</li>
+          <li>본인 구글 계정으로 로그인해요.</li>
+          <li>우측 상단 &apos;(API 키 만들기)&apos; 버튼을 눌러요.</li>
+          <li>키 이름 지정 칸에 API 키 이름을 작성해요.</li>
+          <li>가져온 프로젝트 선택에서 &apos;(Default Gemini Project)&apos;를 골라요.</li>
+          <li>&apos;(키 만들기)&apos; 버튼을 눌러요.</li>
+          <li>API 키 세부정보 창에서 &apos;AQ&apos;로 시작하는 키를 복사해요. (키 복사 버튼을 눌러도 돼요)</li>
+          <li>복사한 키를 다른 곳에 옮겨 둔 뒤 세부정보 창을 닫아요. (복사하지 않고 닫으면 다음부터는 키를 알 수 없어요)</li>
+          <li>이 창으로 돌아와 아래 Gemini API 키 칸에 복사한 키를 입력해요.</li>
+          <li>&apos;(키 저장)&apos; 버튼을 눌러요.</li>
+        </ol>
+      </details>
       {required && (
         <p className="ai-key-required" role="status">
           AI를 쓰려면 Gemini API 키가 필요해요. 키를 입력하면 바로 시작할 수 있어요.
@@ -2691,11 +2794,9 @@ function AiKeyModal({
             <Button className="large full" type="button" onClick={recheck} disabled={checking}>
               {checking ? "확인하는 중…" : "연결 확인"}
             </Button>
-            {!required && (
-              <Button className="large full" type="button" onClick={remove}>
-                키 삭제
-              </Button>
-            )}
+            <Button className="large full" type="button" onClick={remove}>
+              키 삭제
+            </Button>
           </>
         )}
       </form>

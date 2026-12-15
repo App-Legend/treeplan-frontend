@@ -550,6 +550,19 @@ button:not(:disabled):hover {
   font-size: 11px;
   color: #000;
 }
+/* 트리만 보고 있는 팀원 */
+.tree-watchers {
+  position: absolute;
+  left: 24px;
+  top: 62px;
+  z-index: 2;
+  pointer-events: none;
+  margin: 0;
+  padding-left: 34px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--accent);
+}
 .canvas-toolbar {
   position: absolute;
   right: 24px;
@@ -694,6 +707,15 @@ button:not(:disabled):hover {
   border-radius: 99px;
   padding: 1px 10px 2px;
   line-height: 1.4;
+  white-space: nowrap;
+}
+/* 그 단어를 보고·고치는 팀원 이름 */
+.word-watchers {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--accent);
+  text-align: center;
   white-space: nowrap;
 }
 .word-node.fixed .word-pill {
@@ -853,6 +875,24 @@ button:not(:disabled):hover {
   right: 20px;
   top: 16px;
 }
+/* AI 키 창은 내용이 길어 스크롤된다. 제목과 닫기 버튼은 항상 위에 남긴다 */
+.ai-key-head {
+  position: sticky;
+  top: -1px;
+  z-index: 2;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+  padding: 2px 0 4px;
+}
+.ai-key-modal .ai-key-head .close {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
 .auth-modal .dialog {
   width: 440px;
   padding: 28px 36px;
@@ -993,6 +1033,67 @@ button:not(:disabled):hover {
   line-height: 1.5;
   text-align: center;
   color: var(--secondary);
+}
+/* 발급 링크 안내 (2줄: 제목 + 링크) */
+.ai-key-guide {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--secondary);
+}
+.ai-key-guide-link {
+  color: var(--accent);
+  text-decoration: underline;
+  word-break: break-all;
+}
+/* 발급·적용 절차를 접어 두는 아코디언 */
+.ai-key-accordion {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fafafb;
+}
+.ai-key-accordion summary {
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--secondary);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.ai-key-accordion summary::-webkit-details-marker {
+  display: none;
+}
+.ai-key-accordion summary::before {
+  content: "+";
+  font-weight: 600;
+  color: var(--accent);
+}
+.ai-key-accordion[open] summary::before {
+  content: "−";
+}
+.ai-key-steps {
+  margin: 0;
+  padding: 0 14px 14px 30px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--secondary);
+  text-align: left;
+}
+.ai-key-steps li {
+  padding-left: 2px;
+}
+.ai-key-steps li + li {
+  margin-top: 4px;
 }
 .idea-modal {
   background: #0007;
@@ -2815,7 +2916,15 @@ button:not(:disabled):hover {
     display: flex;
     flex-direction: column;
     min-height: 0;
-    overflow: hidden;
+    /* 사이드바 전체가 스크롤되게 한다 (히스토리가 잘리지 않도록) */
+    overflow-y: auto;
+    overflow-x: hidden;
+    /* 스크롤은 되지만 스크롤바는 숨긴다 (스크롤바 폭 때문에 글자가 밀리지 않도록) */
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .session-side::-webkit-scrollbar {
+    display: none;
   }
   .side-profile {
     display: flex;
@@ -2858,8 +2967,8 @@ button:not(:disabled):hover {
     display: flex;
     flex-direction: column;
     gap: 16px;
-    max-height: 45dvh;
-    overflow-y: auto;
+    /* 사이드바 전체가 스크롤되므로 카테고리만 따로 스크롤시키지 않는다 (스크롤바가 두 개 생기지 않도록) */
+    flex: none;
     padding: 2px;
   }
   .category-card {
@@ -2979,7 +3088,8 @@ button:not(:disabled):hover {
     flex-direction: column;
     gap: 16px;
     min-height: 0;
-    overflow: hidden;
+    /* 사이드바 전체가 스크롤되므로 여기서는 자르지 않는다 */
+    overflow: visible;
   }
   .side-history li {
     display: flex;

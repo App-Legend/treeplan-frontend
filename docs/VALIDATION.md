@@ -361,3 +361,138 @@ Safari/Firefox 및 실제 휴대기기에서 별도로 검사하지 않았습니
 - **두 브라우저로 커서가 실제로 팀원 쪽에 뜨는지 확인하지 못했습니다.** 서버 규격과 계산 로직은 확인했지만 STOMP 송수신은 브라우저에서 확인하지 못했습니다.
 - 읽기 모드에서 팀원이 고치는 칸을 보고 있을 때 커서가 그려지는지, 이름 라벨이 본문 위쪽에 겹치지 않는지 수동 확인이 필요합니다.
 - 팀원이 여러 명일 때 마지막 값만 그려지는 점(전부 그리지 않음)이 마음에 안 들면 바꿀 수 있습니다.
+
+## 데스크톱 사이드바 히스토리 잘림 (2026-12-15)
+
+화면 높이가 줄어들면 데스크톱 사이드바의 히스토리가 잘려 보이고 스크롤도 안 되는 문제를 고쳤습니다. 브랜치는 `fix/sidebar-history-overflow` (기준 `main`).
+
+### 원인
+
+높이·overflow 설정이 세 군데 맞물려 있었습니다.
+
+- `.session-side`에 `overflow: hidden` — 사이드바가 화면 높이보다 커지면 그 아래는 무조건 잘립니다.
+- `.side-history`에 `overflow: hidden` — 히스토리 목록 자체도 넘치면 잘립니다.
+- `.category-cards`에 `max-height: 45dvh; overflow-y: auto` (4차 작업에서 추가) — 카테고리 블록이 화면 높이의 45%까지 늘어나면서 그 아래 히스토리 영역을 밀어냅니다.
+
+히스토리는 최대 6개(`slice(0, 6)`), 항목당 24px + gap 16px로 약 216px을 차지합니다. 카테고리 블록이 커진 상태에서 창 높이를 줄이면 이 216px이 사이드바 바깥으로 밀려나 잘렸습니다.
+
+### 변경 (C안: 사이드바 전체 스크롤)
+
+`src/styles.css`의 데스크톱 미디어 블록(`@media (min-width: 768px)`) 안 세 곳만 바꿨습니다. JS 변경은 없습니다.
+
+- `.session-side`: `overflow: hidden` → `overflow-y: auto; overflow-x: hidden; scrollbar-width: thin`. **사이드바 전체가 스크롤됩니다.**
+- `.category-cards`: `max-height: 45dvh; overflow-y: auto` 제거, `flex: none` 추가. **카테고리만 따로 스크롤시키면 스크롤바가 두 개 생기므로**, 사이드바 스크롤 하나로 통일합니다.
+- `.side-history`: `overflow: hidden` → `overflow: visible`. 목록을 자르지 않습니다.
+
+### 판단한 부분
+
+- **C안(사이드바 전체 스크롤)을 사용자가 골랐습니다.** 히스토리 영역만 따로 스크롤하는 A안 대신, 프로필·카테고리·히스토리가 한 스크롤로 움직입니다.
+- **`.session`의 `min-height: 520px`는 그대로 뒀습니다.** 창 높이가 592px(72+520)보다 낮아지면 페이지 자체에 스크롤이 생기는데, 이건 사이드바 내부 스크롤과는 별개 동작이라 함께 고치지 않았습니다.
+- **모바일에는 영향이 없습니다.** `.session-side`가 `desktop-only`라 모바일에서는 아예 렌더링되지 않습니다. 세 규칙 모두 데스크톱 미디어 블록 안입니다.
+
+### CLI 검증
+
+- `npx tsc -b` 통과.
+- `VITE_BASE=/team2/ VITE_API_BASE=/team2/api npx vite build` 통과.
+- `git diff --check` 통과.
+- 세 규칙이 모두 데스크톱 미디어 블록(2772~3029) 안에 있고, 모바일 `.desktop-only { display: none }` 규칙이 있는 것을 확인했습니다.
+
+### 실행하지 못한 것
+
+- **브라우저에서 실제로 스크롤되는지 확인하지 못했습니다.** 창 높이를 600 / 700 / 900px로 줄여가며 히스토리 6개가 모두 보이는지, 넘칠 때 사이드바 내부에서 스크롤되는지 수동 확인이 필요합니다.
+- 카테고리를 여러 개(10개 한도까지) 만들었을 때 사이드바 전체가 길어지는 동작도 수동 확인이 필요합니다.
+
+## 사이드바 스크롤바 숨김 + AI 키 발급 링크 안내 (2026-12-15)
+
+### 1. 사이드바 스크롤바 숨김
+
+**원인**: 데스크톱 사이드바를 전체 스크롤로 바꾼 뒤 `scrollbar-width: thin`을 적용했더니, 스크롤바가 차지하는 폭만큼 좌측 텍스트가 밀려 정렬이 어긋났습니다.
+
+**변경** (`src/styles.css`, 데스크톱 미디어 블록):
+
+- `.session-side`: `scrollbar-width: thin` → `none`, `-ms-overflow-style: none` 추가 (Firefox / 구형 Edge)
+- `.session-side::-webkit-scrollbar { display: none; }` 추가 (Chrome / Safari)
+
+**판단한 부분**
+
+- `overflow-y: auto`는 그대로 두었습니다. 스크롤 **기능**은 유지하되 **표시**만 숨깁니다.
+- 모바일에는 영향이 없습니다. `.session-side`가 `desktop-only`라 모바일에서는 렌더링되지 않습니다.
+
+### 2. AI 키 발급 링크 안내문 추가
+
+**변경** (`src/App.tsx`, AI 키 설정 모달의 `auth-description` 바로 아래):
+
+- `Gemini API Key 발급 링크` (윗줄, 일반 텍스트)
+- `<api key 발급 링크>` (아랫줄, `<a>` 하이퍼링크)
+
+**의도**: 발급 페이지 주소는 사용자가 직접 `href`에 넣으려고 하므로, 지금은 `href=""` 빈 값과 표시 텍스트만 넣어 두었습니다. `target="_blank" rel="noreferrer"`는 이미 지정해 두었으니 주소만 채워 넣으면 됩니다.
+
+**추가한 스타일** (`src/styles.css`):
+
+- `.ai-key-guide`: 세로 배치 + 가운데 정렬, 13px / `--secondary`
+- `.ai-key-guide-link`: `--accent` 색 + 밑줄, 긴 주소가 넘치지 않도록 `word-break: break-all`
+
+### CLI 검증
+
+- `npx tsc -b` 통과.
+- `VITE_BASE=/team2/ VITE_API_BASE=/team2/api npx vite build` 통과.
+- `git diff --check` 통과.
+
+### 실행하지 못한 것
+
+- **브라우저에서 스크롤바가 안 보이는지 직접 확인하지 못했습니다.** 창 높이를 600 / 700 / 900px로 줄여 사이드바를 스크롤했을 때, 스크롤바가 표시되지 않고 텍스트 밀림이 없는지 수동 확인이 필요합니다.
+- **AI 키 발급 링크를 눌러 실제로 이동하는지 확인하지 못했습니다.** `href`가 빈 값인 상태라 현재는 아무 동작도 하지 않습니다.
+
+## 단어 트리 참여자 커서 + AI 키 설정 창 개선 (2026-12-16)
+
+브랜치 `feat/word-tree-presence`(기준 `dev`). 이슈 #42(단어 트리 참여자 커서)와 AI 키 설정 창 UX 요청을 함께 처리했습니다.
+
+### 1. 단어 트리에서도 팀원이 보고 있는 단어 표시 (이슈 #42)
+
+**백엔드 확인**: 백엔드 PR #47이 dev에 머지돼 있어 바로 붙일 수 있었습니다.
+
+- 보내기: 기존과 같은 통로 `SEND /app/sessions/{sessionId}/presence`에 `{ categoryId, wordId?, state }` (`resultId` 없음). 백엔드 `PresenceMessages.Message.isWord()`가 `resultId == null && categoryId != null`으로 구분합니다.
+- 받기: `PRESENCE` 이벤트의 `data.scope`가 `"WORD"`면 단어 트리용(`userId`, `name`, `categoryId`, `wordId`, `word`, `state`, `expiresAt`), `"RESULT"`면 기존 결과물 커서.
+- 처음 트리를 열 때: `GET /sessions/{sessionId}/categories/{categoryId}/presence` → 지금 그 분야 트리를 보는 팀원 목록.
+
+**변경 파일**:
+
+- `src/realtime.ts`: `PresenceMessage`에 `categoryId`·`wordId` 추가, `resultId`를 optional로 변경.
+- `src/api.ts`: `WordPresence` 타입과 `wordPresence(sessionId, categoryId)` 추가.
+- `src/App.tsx`:
+  - `wordPresence` 상태를 `presence`(결과물 커서)와 **따로** 둡니다. `PRESENCE` 이벤트를 `scope`로 분기합니다.
+  - 트리 화면 진입 시 `VIEWING`(categoryId만) 전송 + 초기 목록 조회, 이탈 시 `IDLE`.
+  - 서버 TTL 30초에 맞춰 **20초 heartbeat**. 같은 단어·같은 상태면 다시 보내지 않고, heartbeat만 강제 재전송합니다(`force`).
+  - 5초 간격 정리 타이머에서 만료된 결과물 커서와 단어 커서를 함께 지웁니다.
+- `src/TreeCanvas.tsx`: `watchers`·`onWordPresence` prop을 받아 단어·가지 노드 hover/포커스로 `VIEWING`, 가지 뻗는 동안 `EDITING`를 알립니다. 단어 옆에 "OO님이 보는 중 / 고치는 중"을, 트리만 보는 팀원은 캔버스 라벨 아래에 보여 줍니다.
+- `src/styles.css`: `.word-watchers`, `.tree-watchers` 스타일 추가.
+
+### 2. AI 키 설정 창 닫기 버튼 + 발급 절차 아코디언
+
+**변경** (`src/App.tsx`, `src/ui.tsx`, `src/styles.css`):
+
+- 우측 상단 **닫기 버튼**을 항상 표시합니다(기존에는 키가 없을 때 숨겨져 있었습니다).
+- "발급 및 적용방법"을 `<details>` 아코디언으로 접어 두었습니다. 펼치면 10단계 순서 목록이 나옵니다.
+- `Modal`의 `dismissible` prop은 더 이상 쓰는 곳이 없어 제거했습니다. 배경 클릭·Esc로 모두 닫힙니다.
+- 제목과 닫기 버튼을 `.ai-key-head`(sticky)로 묶어, 내용이 길어 스크롤해도 닫기 버튼이 항상 보입니다.
+- **AI 키 게이트는 그대로**입니다. 키가 없으면 창은 닫을 수 있지만, 단어 뻗기·아이디어 생성·실행안 생성·보완은 요청을 보내지 않고 키 설정 창으로 안내합니다.
+
+### CLI 검증
+
+- `npx tsc -b` 통과.
+- `npm run build`(타입 검사 + 빌드) 통과.
+- `VITE_BASE=/team2/ VITE_API_BASE=/team2/api npx vite build` 통과. `dist/index.html`의 자산 주소가 `/team2/assets/…`입니다.
+- `git diff --check` 통과.
+
+### 브라우저 자동 검증 (로컬 `vite preview`, 1440×900 / 390×844)
+
+- 키가 없는 상태로 열면 AI 키 설정 창이 뜨고 **닫기 버튼**이 보입니다.
+- 닫기 버튼·Esc·배경 클릭 모두 창을 닫습니다. 닫은 뒤 배경 버튼("새로 시작하기")이 정상 동작하고 `inert`가 남지 않습니다.
+- 아코디언을 누르면 `expanded=true`로 바뀌고 10단계 목록이 나옵니다.
+- 모바일(390px)에서 아코디언을 펼치면 모달이 스크롤됩니다. 스크롤 후에도 제목과 닫기 버튼은 상단에 고정되고 서로 겹치지 않습니다(제목 right 257px vs 닫기 버튼 left 358px).
+- 로그인 모달 등 다른 모달은 영향 없이 정상 동작합니다.
+
+### 실행하지 못한 것
+
+- **두 브라우저로 실제 단어 트리 커서를 확인하지 못했습니다.** 백엔드 dev 배포 반영이 선행되어야 하고, 로컬에 백엔드가 없습니다. 단어 옆 이름 표시, 20초 heartbeat, 30초 후 자동 삭제, 분야 이동 시 `IDLE`는 수동 검증이 필요합니다.
+- 실제 Gemini 키 저장·연결 확인 흐름은 확인하지 못했습니다.

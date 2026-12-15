@@ -21,12 +21,16 @@ export type SessionEvent = {
   data: Record<string, unknown>;
 };
 
-/** 서버 PresenceMessages.Message 에 맞춘 형식 */
+/** 서버 PresenceMessages.Message 에 맞춘 형식. resultId 가 없고 categoryId 가 있으면 단어 트리용이다 */
 export type PresenceMessage = {
-  resultId: number;
+  /** 결과물 화면용 */
+  resultId?: number;
   itemKey?: string;
   state: "VIEWING" | "EDITING" | "IDLE";
   cursor?: number;
+  /** 단어 트리용: 분야 번호와 가리키는 단어(없으면 트리만 보는 중) */
+  categoryId?: number;
+  wordId?: number;
 };
 
 const NUL = "\u0000";

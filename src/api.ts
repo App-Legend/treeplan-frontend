@@ -362,6 +362,18 @@ export const unpinWord = (sessionId: number, categoryId: number, word: string) =
   call<PinsResponse>("DELETE", `/sessions/${sessionId}/categories/${categoryId}/pins?word=${encodeURIComponent(word)}`);
 export const expand = (nodeId: number, sessionId: number, count = 3) =>
   call<Expand>("POST", `/words/${nodeId}/expand`, { sessionId, count }, true);
+/** 지금 그 분야 트리를 보고 있는 팀원 (wordId 가 없으면 트리만 보는 중) */
+export type WordPresence = {
+  userId: number;
+  name: string;
+  categoryId: number;
+  wordId: number | null;
+  word: string | null;
+  state: string;
+  expiresAt: string;
+};
+export const wordPresence = (sessionId: number, categoryId: number) =>
+  call<WordPresence[]>("GET", `/sessions/${sessionId}/categories/${categoryId}/presence`);
 
 export const createSession = (name: string) => call<{ sessionId: number; name: string; teamCode: string | null }>("POST", "/sessions", { name });
 export const joinSession = (teamCode: string) => call<{ sessionId: number; name: string }>("POST", "/sessions/join", { teamCode });

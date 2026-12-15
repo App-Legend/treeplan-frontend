@@ -2637,7 +2637,7 @@ function AiKeyModal({
       <p className="ai-key-guide">
         Gemini API Key 발급 링크
         {/* 발급 페이지 주소는 href에 직접 입력 */}
-        <a className="ai-key-guide-link" href="" target="_blank" rel="noreferrer">
+        <a className="ai-key-guide-link" href="https://aistudio.google.com/api-keys" target="_blank" rel="noreferrer">
           &lt;api key 발급 링크&gt;
         </a>
       </p>

@@ -48,6 +48,9 @@ export type Session = {
   drawWords?: string[];
   members?: { userId?: number; name: string; role: "OWNER" | "MEMBER"; joinedAt: string; me: boolean; online?: boolean }[];
 };
+/** 참여자별 테두리 색. 명단 순서로 배정해 팔레트 개수 이내에서는 색이 겹치지 않는다 */
+export const MEMBER_COLORS = ["#e5484d", "#e5862d", "#12a594", "#2f6fed", "#c0299b", "#8a6d00", "#7a5af8", "#0f8b8d", "#d6409f", "#5b7c0a"];
+/** shortcut: 팔레트(10색)보다 많은 참여자는 색이 겹친다, 참여자 10명 넘으면 팔레트 확장 필요 */
 /** MEMBER_ONLINE/OFFLINE 알림으로 참여자 한 명의 접속 상태만 바꾼다. 명단에 없는 사람이면 그대로 둔다. */
 export function withMemberOnline(session: Session, userId: number, online: boolean): Session {
   if (!session.members?.some((m) => m.userId === userId)) return session;

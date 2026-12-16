@@ -10,6 +10,7 @@ import {
   categories,
   initialSession,
   makePlan,
+  MEMBER_COLORS,
   onlineMemberCount,
   readLocal,
   sampleHistory,
@@ -1112,6 +1113,12 @@ function Experience({ route }: { route: string }) {
   const memberCount = session.members?.length ?? (session.team ? 2 : 1);
   const onlineCount = onlineMemberCount(session);
   const myUserId = api.currentUser()?.id;
+  /** 참여자 한 명의 테두리 색. userId 순으로 색을 배정해 모든 기기에서 같은 사람이 같은 색이 된다 */
+  const memberColor = (userId?: number) => {
+    const sorted = [...(session.members ?? [])].sort((a, b) => (a.userId ?? 0) - (b.userId ?? 0));
+    const i = sorted.findIndex((m) => m.userId === userId);
+    return i < 0 ? "#9a9a9a" : MEMBER_COLORS[i % MEMBER_COLORS.length];
+  };
   /** 히스토리 카드의 참여자 표시. 팀 세션이 아니면 숨긴다 */
   function historyMembers(h: api.HistoryItem) {
     if (!h.teamSession || !h.members?.length) return null;
@@ -1508,9 +1515,9 @@ function Experience({ route }: { route: string }) {
               liveKey={liveKey}
               openAiKey={() => setOverlay("aiKey")}
               onAiMode={noteAiMode}
-              watchers={Object.values(wordPresence).filter(
-                (p) => p.categoryId === session.categoryId && p.state !== "IDLE",
-              )}
+              watchers={Object.values(wordPresence)
+                .filter((p) => p.categoryId === session.categoryId && p.state !== "IDLE")
+                .map((p) => ({ ...p, color: memberColor(p.userId) }))}
               onWordPresence={(wordId, state) =>
                 session.categoryId && sendWordPresence(session.categoryId, wordId, state)
               }
@@ -2206,7 +2213,9 @@ function Experience({ route }: { route: string }) {
                 const online = m.online ?? true;
                 return (
                 <div className="member-row" key={m.name + m.joinedAt}>
-                  <span className="avatar">{m.name.slice(0, 1)}</span>
+                  <span className="avatar" style={{ borderColor: memberColor(m.userId) }}>
+                    {m.name.slice(0, 1)}
+                  </span>
                   <div>
                     <strong>
                       <span className={`presence-dot ${online ? "on" : "off"}`} aria-hidden="true" />
@@ -2242,7 +2251,9 @@ function Experience({ route }: { route: string }) {
           {(preview || !session.members) && (
           <>
           <div className="member-row">
-            <span className="avatar">{preview ? "김" : (shownUser || "게스트").slice(0, 1)}</span>
+            <span className="avatar" style={{ borderColor: MEMBER_COLORS[0] }}>
+              {preview ? "김" : (shownUser || "게스트").slice(0, 1)}
+            </span>
             <div>
               <strong>
                 <span className="presence-dot on" aria-hidden="true" />
@@ -2254,7 +2265,9 @@ function Experience({ route }: { route: string }) {
           </div>
           {session.team && (
             <div className="member-row">
-              <span className="avatar">이</span>
+              <span className="avatar" style={{ borderColor: MEMBER_COLORS[1] }}>
+                이
+              </span>
               <div>
                 <strong>
                   <span className="presence-dot on" aria-hidden="true" />

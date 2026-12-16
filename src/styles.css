@@ -550,19 +550,6 @@ button:not(:disabled):hover {
   font-size: 11px;
   color: #000;
 }
-/* 트리만 보고 있는 팀원 */
-.tree-watchers {
-  position: absolute;
-  left: 24px;
-  top: 62px;
-  z-index: 2;
-  pointer-events: none;
-  margin: 0;
-  padding-left: 34px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--accent);
-}
 .canvas-toolbar {
   position: absolute;
   right: 24px;
@@ -664,6 +651,7 @@ button:not(:disabled):hover {
   width: 30px;
   height: 30px;
   border-radius: 50%;
+  border: 2px solid transparent;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -695,6 +683,7 @@ button:not(:disabled):hover {
   background: #fff;
   border: 1px solid #000;
   border-radius: 999px;
+  transition: box-shadow 0.15s ease;
   font-size: 14px;
   font-weight: 500;
   line-height: 1.4;
@@ -707,15 +696,6 @@ button:not(:disabled):hover {
   border-radius: 99px;
   padding: 1px 10px 2px;
   line-height: 1.4;
-  white-space: nowrap;
-}
-/* 그 단어를 보고·고치는 팀원 이름 */
-.word-watchers {
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--accent);
-  text-align: center;
   white-space: nowrap;
 }
 .word-node.fixed .word-pill {
@@ -1389,6 +1369,7 @@ button:not(:disabled):hover {
   border-radius: 50%;
   background: var(--tint);
   color: var(--accent);
+  border: 2px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3416,7 +3397,6 @@ button:not(:disabled):hover {
   .members-modal .member-row:not(:first-of-type) .avatar {
     background: #fff;
     color: #000;
-    border: 1px solid var(--border);
   }
   .members-modal .member-row strong {
     font-weight: 700;

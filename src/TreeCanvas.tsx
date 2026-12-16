@@ -113,7 +113,7 @@ export default function TreeCanvas({
   /** AI 요청이 성공하면 응답의 aiMode("gemini:…" / "mock")를 알려 키 상태를 맞춘다 */
   onAiMode?: (mode: string) => void;
   /** 같은 분야 트리를 보는 팀원. wordId 가 null 이면 트리만 보는 중 */
-  watchers?: { userId: number; name: string; wordId: number | null; state: string }[];
+  watchers?: { userId: number; name: string; wordId: number | null; state: string; color: string }[];
   /** 마우스 올림·탭·가지 뻗기로 내가 보고 있는 단어를 알린다 */
   onWordPresence?: (wordId: number | undefined, state: "VIEWING" | "EDITING") => void;
 }) {
@@ -142,6 +142,15 @@ export default function TreeCanvas({
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef({ x: 0, y: 0, px: 0, py: 0, distance: 0, zoom: 1 });
   const { sessionId, categoryId } = session;
+  /** 그 단어를 보고 있는 팀원들의 색으로 테두리를 칠한다. 여러 명이면 테두리를 겹겹이 쌓는다 */
+  const watchStyle = (wordId: number) => {
+    const ws = watchers.filter((w) => w.wordId === wordId);
+    if (!ws.length) return undefined;
+    return {
+      borderColor: ws[0].color,
+      boxShadow: ws.map((w, i) => `0 0 0 ${2 + 2 * i}px ${w.color}`).join(", "),
+    };
+  };
   /** AI 키가 거절됐거나 아예 없으면 설정 창으로 가는 안내를 붙인다 */
   const aiKeyAction = (e: unknown) =>
     (api.isInvalidAiKey(e) || api.isAiKeyRequired(e)) && openAiKey
@@ -462,14 +471,6 @@ export default function TreeCanvas({
           </p>
         )}
       </div>
-      {watchers.filter((w) => w.wordId === null).length > 0 && (
-        <p className="tree-watchers">
-          {watchers
-            .filter((w) => w.wordId === null)
-            .map((w) => `${w.name}님이 이 트리를 보는 중`)
-            .join(" · ")}
-        </p>
-      )}
       <div className="canvas-toolbar" onPointerDown={(e) => e.stopPropagation()}>
         <button
           className={`icon-button desktop-only ${tool === "pointer" ? "active" : ""}`}
@@ -548,19 +549,13 @@ export default function TreeCanvas({
                 onPointerEnter={() => onWordPresence?.(n.id, "VIEWING")}
                 onPointerLeave={() => onWordPresence?.(undefined, "VIEWING")}
               >
-                <span className="branch-number">{String(n.group!.no).padStart(2, "0")}</span>
+                <span className="branch-number" style={watchStyle(n.id)}>
+                  {String(n.group!.no).padStart(2, "0")}
+                </span>
                 <strong>{n.text}</strong>
                 <span className="mono">
                   {n.group!.expandCount} / {MAX_EXPANDS}회
                 </span>
-                {watchers.filter((w) => w.wordId === n.id).length > 0 && (
-                  <p className="word-watchers">
-                    {watchers
-                      .filter((w) => w.wordId === n.id)
-                      .map((w) => `${w.name}님이 ${w.state === "EDITING" ? "고치는 중" : "보는 중"}`)
-                      .join(" · ")}
-                  </p>
-                )}
                 <div className="node-actions">
                   <button
                     className="fix-toggle"
@@ -583,6 +578,7 @@ export default function TreeCanvas({
               >
                 <button
                   className="word-pill"
+                  style={watchStyle(n.id)}
                   onClick={() => expand(n.id, n.text)}
                   onFocus={() => onWordPresence?.(n.id, "VIEWING")}
                   aria-label={`${n.text} 가지 뻗기`}
@@ -590,14 +586,6 @@ export default function TreeCanvas({
                 >
                   {busy.has(n.id) ? "뻗는 중…" : n.text}
                 </button>
-                {watchers.filter((w) => w.wordId === n.id).length > 0 && (
-                  <p className="word-watchers">
-                    {watchers
-                      .filter((w) => w.wordId === n.id)
-                      .map((w) => `${w.name}님이 ${w.state === "EDITING" ? "고치는 중" : "보는 중"}`)
-                      .join(" · ")}
-                  </p>
-                )}
                 <div className="node-actions">
                   <button
                     className="fix-toggle"
